@@ -18245,10 +18245,9 @@ class MenuScene {
 // cosmetic team names for recognised trios (any order). Purely visual: no gameplay effect.
 const TEAM_TITLES = {};
 for (const [ids, name] of [
-  [['knuckles', 'tails', 'sonic'], 'TEAM SONIC'], [['shadow', 'tails', 'sonic'], 'BLUR SQUADRON'], [['knuckles', 'metal', 'sonic'], 'HEAVY METAL RUSH'],
-  [['amy', 'shadow', 'metal'], 'NIGHT SHIFT'], [['amy', 'tails', 'sonic'], 'STARDUST RUNNERS'], [['amy', 'knuckles', 'metal'], 'SIEGE LINE'],
-  [['knuckles', 'shadow', 'sonic'], 'BACK ALLEY BLITZ'], [['sera', 'tails', 'metal'], 'SKY ARTILLERY'], [['knuckles', 'shadow', 'tails'], 'STREET LEAGUE'],
-  [['sera', 'shadow', 'sonic'], 'MOONLIGHT DASH'],
+  [['knuckles', 'tails', 'sonic'], 'TEAM SONIC'], [['knuckles', 'metal', 'sonic'], 'CLASSIC RIVALS'],
+  [['amy', 'shadow', 'metal'], 'MISTAKEN IDENTITY'], [['amy', 'tails', 'sonic'], 'NEW FRONTIERS'], [['amy', 'knuckles', 'metal'], 'HEAVY HITTERS'],
+  [['knuckles', 'shadow', 'sonic'], 'LIVE AND LEARN'], [['knuckles', 'shadow', 'tails'], 'THE RESISTANCE'],
 ]) TEAM_TITLES[ids.slice().sort().join(',')] = name;
 function teamTitle(ids) { return ids && ids.length === 3 ? TEAM_TITLES[ids.slice().sort().join(',')] || null : null; }
 // Arcade's opposing teams: a rival battle (the banner and the music) with your lead happens once a run. If that rival is drawn
