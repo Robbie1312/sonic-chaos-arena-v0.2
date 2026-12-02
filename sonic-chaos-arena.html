@@ -1328,14 +1328,19 @@ const Audio = (() => {
   // ---------- embedded sound clips (decoded once into buffers, played through the sound-effects volume) ----------
   const clips = {};
   function b64buf(uri) { const b = atob(uri.slice(uri.indexOf(',') + 1)), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
-  function decodeClips() {
-    if (!ac) return;
-    for (const k in SOUND_DATA) {
-      if (clips[k]) continue;
-      const c = clips[k] = { buf: null, srcs: [] };
-      try { const pr = ac.decodeAudioData(b64buf(SOUND_DATA[k]), (bf) => { c.buf = bf; }, () => { c.bad = true; }); if (pr && pr.catch) pr.catch(() => { c.bad = true; }); } catch (e) { c.bad = true; }
-    }
+  let decQ = null; // clips still waiting to be decoded
+  function decodeClips() { // a few at a time (the start-up, menu and announcer sounds first): all 271 at once made phones stall on the first tap
+    if (!ac || decQ) return;
+    const keys = []; for (const k in SOUND_DATA) if (!clips[k]) { clips[k] = { buf: null, srcs: [] }; keys.push(k); }
+    if (!keys.length) return;
+    const pri = (k) => (/^(intro|ui)\//.test(k) ? 0 : /^narrator\//.test(k) ? 1 : 2); keys.sort((a, b) => pri(a) - pri(b));
+    const one = (k) => { const c = clips[k]; try { const pr = ac.decodeAudioData(b64buf(SOUND_DATA[k]), (bf) => { c.buf = bf; }, () => { c.bad = true; }); if (pr && pr.catch) pr.catch(() => { c.bad = true; }); } catch (e) { c.bad = true; } };
+    decQ = keys; let first = true;
+    const step = () => { const n = first ? 30 : 12; first = false; for (let j = 0; j < n && decQ.length; j++) one(decQ.shift()); if (decQ.length) setTimeout(step, 40); else decQ = null; };
+    step();
   }
+  function dbg() { let ok = 0, bad = 0, n = 0; for (const k in clips) { n++; if (clips[k].buf) ok++; else if (clips[k].bad) bad++; } let vs = null; if (fileEl) { try { const v0 = fileEl.volume; fileEl.volume = 0.37; vs = Math.abs(fileEl.volume - 0.37) < 0.01; fileEl.volume = v0; } catch (e) { vs = false; } }
+    return { state: ac ? ac.state : 'none', rate: ac ? ac.sampleRate : 0, clips: ok + ' ok / ' + bad + ' bad / ' + n, music: fileEl ? fileName + (fileEl.paused ? ' paused' : ' playing') + ' vol ' + fileEl.volume.toFixed(2) + (vs === false ? ' (volume locked)' : '') : 'none' }; }
   function hasClip(k) { return !!SOUND_DATA[k]; }
   function playClip(k, o = {}) {
     if (!ac || SND_QUIET) return; decodeClips();
@@ -1432,7 +1437,7 @@ const Audio = (() => {
   function recStopFile(file) { if (!VT) return false; for (const h of recFiles[file] || []) recStop(h, 0.01); recFiles[file] = []; return true; }
   function fadeSrc(src, secs) { const g = src && src._g; if (!g || !ac) return; const t = now(); try { const v = g.gain.value; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(v, t); g.gain.linearRampToValueAtTime(0.0001, t + secs); } catch (e) {} }
   function stopClip(k) { const c = clips[k]; if (!c) return; for (const s of c.srcs) { try { s.stop(); } catch (e) {} } c.srcs.length = 0; }
-  return { get ctx() { return ac; }, get master() { return master; }, get recording() { return !!VT; }, recPrepare, recBegin, recTick, recEnd, recFile, recStopFile, routeMusic, init, play, startMusic, playJingle, hasClip, playClip, stopClip, fadeSrc, pauseClips, resumeClips, stopAllClips, decodeClips, stopMusic, applyVolumes, musicPos: () => (fileEl && fileName && !fileEl.paused ? fileEl.currentTime : null), say, _test, _meter, _play: (n) => { if (ac && S[n]) S[n](ac.currentTime + 0.01, { dur: 0.8 }); }, get state() { return ac ? ac.state : 'none'; }, get time() { return ac ? now() : 0; }, get ready() { return live(); } };
+  return { get ctx() { return ac; }, get master() { return master; }, get recording() { return !!VT; }, recPrepare, recBegin, recTick, recEnd, recFile, recStopFile, routeMusic, init, play, startMusic, playJingle, hasClip, playClip, stopClip, fadeSrc, pauseClips, resumeClips, stopAllClips, decodeClips, dbg, stopMusic, applyVolumes, musicPos: () => (fileEl && fileName && !fileEl.paused ? fileEl.currentTime : null), say, _test, _meter, _play: (n) => { if (ac && S[n]) S[n](ac.currentTime + 0.01, { dur: 0.8 }); }, get state() { return ac ? ac.state : 'none'; }, get time() { return ac ? now() : 0; }, get ready() { return live(); } };
 })();
 // set only while a finished battle updates, once its music has faded: nothing it does makes a sound any more (assist ready, hits, voices).
 // The victory sequence and the win lines are let through (see Battle.update)
@@ -17824,6 +17829,7 @@ class IntroScene {
       return;
     }
     const L = INTRO_LOGOS[this.step - 1], im = this.imgs[this.step - 1];
+    if (!L) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); return; } // (past the last logo, fading over to the title: this used to throw an error every frame of the fade)
     ctx.fillStyle = L.bg; ctx.fillRect(0, 0, W, H);
     ctx.save(); ctx.globalAlpha = a;
     if (im.complete && im.naturalWidth) { const k = L.fill ? Math.max(W / im.naturalWidth, H / im.naturalHeight) * 0.8 : Math.min((W * 0.6) / im.naturalWidth, (H * 0.55) / im.naturalHeight); const w = im.naturalWidth * k, h = im.naturalHeight * k; ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h); }
@@ -22333,21 +22339,41 @@ const Game = {
 };
 
 let _last = 0, _acc = 0, _avg = 16.7, _slowT = 0;
+// ---- diagnostics: add ?debug to the address for a readout in the corner (frame rate, resolution, sound, the last error). For working out what a phone is doing
+const DBG = typeof location !== 'undefined' && /[?&]debug\b/.test(location.search) ? (() => {
+  const el = document.createElement('div'); el.style.cssText = 'position:fixed;left:4px;top:4px;z-index:99;padding:4px 6px;background:rgba(0,0,0,0.78);color:#7dff9a;font:11px/1.35 monospace;white-space:pre;pointer-events:none;max-width:96vw;overflow:hidden';
+  const D = { n: 0, t: 0, slow: 0, worst: 0, up: 0, dr: 0, errs: 0, last: '', el,
+    tick(dt) { this.n++; this.t += dt; if (dt > 40) this.slow++; this.worst = Math.max(this.worst, dt); if (this.t < 500) return;
+      const a = (() => { try { return Audio.dbg(); } catch (e) { return { state: 'err ' + e.message }; } })(), c = Game.canvas, sc = Game.scene;
+      el.textContent = 'fps ' + (this.n * 1000 / this.t).toFixed(0) + '  worst ' + this.worst.toFixed(0) + 'ms  slow ' + this.slow + '  update ' + (this.up / this.n).toFixed(1) + 'ms  draw ' + (this.dr / this.n).toFixed(1) + 'ms\n'
+        + 'canvas ' + (c ? c.width + 'x' + c.height : '?') + '  dpr ' + (window.devicePixelRatio || 1) + '  cap ' + (Game.dprCap || 2) + '  win ' + innerWidth + 'x' + innerHeight + '  ' + (sc ? sc.constructor.name : '?') + '\n'
+        + 'audio ' + a.state + ' ' + (a.rate || '') + '  clips ' + (a.clips || '') + '\nmusic ' + (a.music || '') + '\n'
+        + 'errors ' + this.errs + (this.last ? '  ' + this.last : '') + '\n' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '').slice(0, 90);
+      this.n = 0; this.t = 0; this.slow = 0; this.worst = 0; this.up = 0; this.dr = 0; },
+    err(m) { this.errs++; this.last = String(m).slice(0, 110); } };
+  window.addEventListener('error', (e) => D.err((e.message || 'error') + ' @' + (e.lineno || '?')));
+  window.addEventListener('unhandledrejection', (e) => D.err('promise: ' + (e.reason && e.reason.message || e.reason)));
+  const add = () => document.body ? document.body.appendChild(el) : setTimeout(add, 50); add();
+  return D; })() : null;
 function frame(now) {
   if (Recorder.fp) { try { Recorder.tick(); } catch (e) { Recorder.fail(e); } requestAnimationFrame(frame); return; }
   let dt = now - _last; _last = now;
   if (dt > 250) dt = 250;
   // adaptive resolution: if this device can't hold ~60 fps at high DPI, render at 1x
   _avg = _avg * 0.95 + dt * 0.05;
-  if (_avg > 23 && (window.devicePixelRatio || 1) > 1 && (Game.dprCap || 2) > 1) { if (++_slowT > 150) { Game.dprCap = 1; Game.resize(); _slowT = 0; } } else _slowT = 0;
+  if (_avg > 23 && (window.devicePixelRatio || 1) > 1 && (Game.dprCap || 2) > 1) { _slowT += dt; if (_slowT > 1500) { Game.dprCap = (Game.dprCap || 2) > 1.5 ? 1.5 : 1; Game.resize(); _slowT = 0; _avg = 16.7; } } else _slowT = 0; // (after 1.5 s of it: 2x -> 1.5x -> 1x)
+  DBG && DBG.tick(dt);
   _acc += dt;
   let n = 0;
   // never let one unexpected error stop the loop (that would freeze the whole game)
   try {
+    const d0 = DBG ? performance.now() : 0;
     while (_acc >= 1000 / 60 && n < 5) { Game.update(); _acc -= 1000 / 60; n++; }
     if (n >= 5) _acc = 0;
+    const d1 = DBG ? performance.now() : 0;
     Game.draw();
-  } catch (e) { _acc = 0; if (!frame.logged) { frame.logged = true; console.error(e); } }
+    if (DBG) { DBG.up += d1 - d0; DBG.dr += performance.now() - d1; }
+  } catch (e) { _acc = 0; if (DBG) DBG.err((e && e.message) + ' ' + String(e && e.stack || '').split('\n').slice(0, 2).join(' | ').slice(0, 80)); if (!frame.logged) { frame.logged = true; console.error(e); } }
   requestAnimationFrame(frame);
 }
 
