@@ -8768,6 +8768,7 @@ function finFrame(c, t) {
   return true;
 }
 function finSkip(b) {
+  return false; // (Robbie: a Destructive Finish can't be skipped; it always plays in full)
   for (const T of b.teams) { if (!T.ctrl || T.ctrl.kind !== 'human' || !T.pad) continue; const p = T.pad; if (['L', 'M', 'H', 'S'].some((n) => p.raw[n] && !p.prev[n])) return true; }
   return false;
 }
