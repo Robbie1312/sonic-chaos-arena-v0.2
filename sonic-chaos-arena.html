@@ -967,7 +967,7 @@ const Audio = (() => {
     const set = (p, v) => { if (VT) { try { p.setValueAtTime(v, now()); return; } catch (e) {} } p.value = v; }; // (recording: at that moment of the video)
     set(sfxBus.gain, Settings.sfx * 0.9);
     set(musBus.gain, Settings.music * 0.42 * MUSIC_DUCK * STING_DUCK);
-    if (fileEl) fileEl.volume = fileVol();
+    if (fileEl) setElVol(fileEl, fileVol());
     if (VT && recMus) { const v = fileVol(), at = now(); (recMus.volEv = recMus.volEv || []).push([at, v]); recMus.vol = v; if (recMus.g) { try { recMus.g.gain.setValueAtTime(v, at); } catch (e) {} } } // (the recording's music file: the same change, at that moment)
   }
   const now = () => (VT ? VT() : ac.currentTime);
@@ -1167,6 +1167,10 @@ const Audio = (() => {
   function fileVol() { return Math.min(1, Settings.music * 0.9 * MUSIC_DUCK * STING_DUCK); }
   // music files normally play straight to the speakers; for recording they're routed through the mixer too (only works when the page is served, not opened as a file)
   let routeEls = false;
+  // iPhone / iPad: the browser ignores a music player's own volume (it always plays at full), so the music goes through the game's mixer and is turned down there instead
+  const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  function iosVol(el) { if (!IOS || !ac || !el || el._g || el._tapped) return; try { const src = ac.createMediaElementSource(el), g = ac.createGain(); g.gain.value = fileVol(); src.connect(g); g.connect(master); el._g = g; el._tapped = true; } catch (e) {} }
+  function setElVol(el, v) { if (el._g) { try { el._g.gain.value = v; } catch (e) {} } else el.volume = v; }
   function tapEl(el) { if (!routeEls || !ac || !el || el._tapped) return; try { ac.createMediaElementSource(el).connect(master); el._tapped = true; } catch (e) {} }
   function routeMusic(on) { if (location.protocol === 'file:') return; routeEls = on || routeEls; if (fileEl) tapEl(fileEl); }
   function startMusic(name, alt, onFail) {
@@ -1177,7 +1181,7 @@ const Audio = (() => {
     if (file) {
       if (fileName === file && fileEl) return;
       stopMusic(0.25);
-      try { fileEl = new window.Audio(file); fileEl.loop = true; fileEl.volume = fileVol(); fileName = file; tapEl(fileEl); const pr = fileEl.play(); if (pr && pr.catch) pr.catch(() => {}); }
+      try { fileEl = new window.Audio(file); fileEl.loop = true; iosVol(fileEl); setElVol(fileEl, fileVol()); fileName = file; tapEl(fileEl); const pr = fileEl.play(); if (pr && pr.catch) pr.catch(() => {}); }
       catch (e) { fileEl = null; fileName = null; }
       fileEl && fileEl.addEventListener('error', () => { console.warn('Skybreak: could not play music file ' + file); if (onFail && fileName === file) { fileEl = null; fileName = null; onFail(); } });
       return;
@@ -1191,10 +1195,10 @@ const Audio = (() => {
     if (!timer) timer = setInterval(sched, 25);
   }
   // a one-shot music cue (the victory jingle): replaces whatever is playing and doesn't loop; the next scene's music takes over as usual
-  function playJingle(file, after) { if (!ac) return; stopMusic(0.15); curMusic = null; const next = () => { if (after && fileName === file) startMusic(after); }; /* 'after': looping music that follows once the jingle ends (unless something else has started) */ if (VT) { fileName = file; recMus = recSource(file, { loop: false, vol: fileVol(), onEnd: next }); return; } try { fileEl = new window.Audio(file); fileEl.loop = false; fileEl.volume = fileVol(); fileName = file; tapEl(fileEl); { const el = fileEl; el.addEventListener('ended', () => { if (fileEl === el) next(); }); } const pr = fileEl.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { fileEl = null; fileName = null; } }
+  function playJingle(file, after) { if (!ac) return; stopMusic(0.15); curMusic = null; const next = () => { if (after && fileName === file) startMusic(after); }; /* 'after': looping music that follows once the jingle ends (unless something else has started) */ if (VT) { fileName = file; recMus = recSource(file, { loop: false, vol: fileVol(), onEnd: next }); return; } try { fileEl = new window.Audio(file); fileEl.loop = false; iosVol(fileEl); setElVol(fileEl, fileVol()); fileName = file; tapEl(fileEl); { const el = fileEl; el.addEventListener('ended', () => { if (fileEl === el) next(); }); } const pr = fileEl.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { fileEl = null; fileName = null; } }
   function stopMusic(fade = 0.4) {
     if (recMus) { recStop(recMus, fade); recMus = null; fileName = null; }
-    if (fileEl) { const el = fileEl; fileEl = null; fileName = null; const v0 = el.volume, t0 = Date.now(); const iv = setInterval(() => { const k = 1 - (Date.now() - t0) / (fade * 1000); if (k <= 0) { el.pause(); clearInterval(iv); } else el.volume = v0 * k; }, 30); }
+    if (fileEl) { const el = fileEl; fileEl = null; fileName = null; const v0 = el._g ? el._g.gain.value : el.volume, t0 = Date.now(); const iv = setInterval(() => { const k = 1 - (Date.now() - t0) / (fade * 1000); if (k <= 0) { el.pause(); clearInterval(iv); } else setElVol(el, v0 * k); }, 30); }
     if (musOut && ac) {
       const g = musOut; const t = now();
       g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0.0001, t + fade);
@@ -1340,7 +1344,7 @@ const Audio = (() => {
     step();
   }
   function dbg() { let ok = 0, bad = 0, n = 0; for (const k in clips) { n++; if (clips[k].buf) ok++; else if (clips[k].bad) bad++; } let vs = null; if (fileEl) { try { const v0 = fileEl.volume; fileEl.volume = 0.37; vs = Math.abs(fileEl.volume - 0.37) < 0.01; fileEl.volume = v0; } catch (e) { vs = false; } }
-    return { state: ac ? ac.state : 'none', rate: ac ? ac.sampleRate : 0, clips: ok + ' ok / ' + bad + ' bad / ' + n, music: fileEl ? fileName + (fileEl.paused ? ' paused' : ' playing') + ' vol ' + fileEl.volume.toFixed(2) + (vs === false ? ' (volume locked)' : '') : 'none' }; }
+    return { state: ac ? ac.state : 'none', rate: ac ? ac.sampleRate : 0, clips: ok + ' ok / ' + bad + ' bad / ' + n, music: fileEl ? fileName + (fileEl.paused ? ' paused' : ' playing') + ' vol ' + fileEl.volume.toFixed(2) + (fileEl._g ? ' mixer ' + fileEl._g.gain.value.toFixed(2) : '') + (vs === false ? ' (volume locked)' : '') : 'none' }; }
   function hasClip(k) { return !!SOUND_DATA[k]; }
   function playClip(k, o = {}) {
     if (!ac || SND_QUIET) return; decodeClips();
@@ -22361,7 +22365,9 @@ function frame(now) {
   if (dt > 250) dt = 250;
   // adaptive resolution: if this device can't hold ~60 fps at high DPI, render at 1x
   _avg = _avg * 0.95 + dt * 0.05;
-  if (_avg > 23 && (window.devicePixelRatio || 1) > 1 && (Game.dprCap || 2) > 1) { _slowT += dt; if (_slowT > 1500) { Game.dprCap = (Game.dprCap || 2) > 1.5 ? 1.5 : 1; Game.resize(); _slowT = 0; _avg = 16.7; } } else _slowT = 0; // (after 1.5 s of it: 2x -> 1.5x -> 1x)
+  if ((Game._warm = (Game._warm || 0) + dt) < 8000) _slowT = 0; // (the first few seconds are the page loading: not a fair test of the device)
+  else if (Game._dprTry) { const T = Game._dprTry; T.t += dt; if (T.t > 2500) { Game._dprTry = null; if (_avg > T.avg * 0.8) { Game.dprCap = T.from; Game.dprLock = true; Game.resize(); } } } // lowering it made no real difference (a phone holding 30 fps to save battery, say): back to sharp, and leave it there
+  else if (!Game.dprLock && _avg > 23 && (window.devicePixelRatio || 1) > 1 && (Game.dprCap || 2) > 1) { _slowT += dt; if (_slowT > 3000) { const from = Game.dprCap || 2; Game._dprTry = { from, avg: _avg, t: 0 }; Game.dprCap = from > 1.5 ? 1.5 : 1; Game.resize(); _slowT = 0; } } else _slowT = 0; // (after 3 s of it: 2x -> 1.5x -> 1x, each step kept only if it helped)
   DBG && DBG.tick(dt);
   _acc += dt;
   let n = 0;
