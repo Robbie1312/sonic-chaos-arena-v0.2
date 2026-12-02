@@ -14237,7 +14237,7 @@ const ESPIO = makeChar({
   tongueGrab: true, // his grab is the tongue: longer reach, reels them in
   assistMove: 'aAmbush', assistName: 'Shadow Ambush',
   vanishColor: ESPIO_LEAF,
-  clashPick: (u) => ({ keys: ['5M', 'idle'], t: u, fixed: u < 3 ? 1 : 2 + (Math.floor((u - 3) / 4) % 2) }), // clashes (the rival intro's, and heavy clashes mid-fight): his medium attack, grinding against them (frames 3-4 of the row)
+  clashPick: (u) => ({ keys: ['5M', 'idle'], t: u, fixed: u < 3 ? 1 : 2 }), // clashes (the rival intro's, and heavy clashes mid-fight): his medium attack, the slash held against them (it used to swap between two frames, which read as a flicker)
   leafDecoy: true, introLeaf: true, // leaves his leaf decoy behind when he vanishes; the match intro plays it backwards as he appears
   tickFn: espioCamoTick,
   spriteRows: [['cling', 2, 6], ['climb', 4, 10], ['bounce', 11, 0]], // the rows after his move rows: wall cling, wall climb, Ninja Bounce (rows 47-49)
