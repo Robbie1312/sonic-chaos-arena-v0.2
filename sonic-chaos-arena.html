@@ -927,6 +927,12 @@ const Settings = {
 // ===================== AUDIO: synthesized sound effects, music sequencer, announcer =====================
 let STING_DUCK = 1; // the music dips under the unlock jingle
 let MUSIC_DUCK = 1; // music level multiplier set from the battle (Level 5's space scene)
+// ===================== IPHONE MODE =====================
+// An iPhone or iPad gives a web page far less memory and far fewer sound players than a computer does. On them the game starts
+// its sounds lightly (no pile of players set off by the first tap; clips decoded as they're wanted) and keeps only the colour
+// copies of the sprite sheets that are in use. It's the same game otherwise. To try it on a computer add ?lite to the address;
+// ?nolite turns it off on a phone.
+const IOS_LITE = (() => { try { const q = location.search || ''; if (/[?&]nolite\b/.test(q)) return false; if (/[?&]lite\b/.test(q)) return true; return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); } catch (e) { return false; } })();
 const Audio = (() => {
   let ac = null, master, sfxBus, musBus, comp, noiseBuf, echoIn;
   const last = {};
@@ -1335,6 +1341,7 @@ const Audio = (() => {
   let decQ = null; // clips still waiting to be decoded
   function decodeClips() { // a few at a time (the start-up, menu and announcer sounds first): all 271 at once made phones stall on the first tap
     if (!ac || decQ) return;
+    if (IOS_LITE) { liteStart(); return; } // iPhone mode: not all of them at once (see below)
     const keys = []; for (const k in SOUND_DATA) if (!clips[k]) { clips[k] = { buf: null, srcs: [] }; keys.push(k); }
     if (!keys.length) return;
     const pri = (k) => (/^(intro|ui)\//.test(k) ? 0 : /^narrator\//.test(k) ? 1 : 2); keys.sort((a, b) => pri(a) - pri(b));
@@ -1345,10 +1352,58 @@ const Audio = (() => {
   }
   function dbg() { let ok = 0, bad = 0, n = 0; for (const k in clips) { n++; if (clips[k].buf) ok++; else if (clips[k].bad) bad++; } let vs = null; if (fileEl) { try { const v0 = fileEl.volume; fileEl.volume = 0.37; vs = Math.abs(fileEl.volume - 0.37) < 0.01; fileEl.volume = v0; } catch (e) { vs = false; } }
     return { state: ac ? ac.state : 'none', rate: ac ? ac.sampleRate : 0, clips: ok + ' ok / ' + bad + ' bad / ' + n, music: fileEl ? fileName + (fileEl.paused ? ' paused' : ' playing') + ' vol ' + fileEl.volume.toFixed(2) + (fileEl._g ? ' mixer ' + fileEl._g.gain.value.toFixed(2) : '') + (vs === false ? ' (volume locked)' : '') : 'none' }; }
+  // ---------- iPhone mode: clips decoded as they're wanted, not all of them on the first tap ----------
+  // The menu, announcer and impact sounds go first. A fighter's own sounds are decoded for the match they're in (warmClips, from
+  // the VS screen) and let go of when they sit a match out; anything else is decoded the first time it's asked for.
+  const LITE_BASE = /^(intro|ui|narrator|fx|impact)\//;
+  let liteOn = false, liteBusy = 0; const liteQ = [];
+  function liteStart() { if (liteOn) return; liteOn = true; for (const k in SOUND_DATA) if (!clips[k]) clips[k] = { buf: null, srcs: [] }; for (const k in SOUND_DATA) if (LITE_BASE.test(k)) liteWant(k); }
+  function liteWant(k, front) { const c = clips[k]; if (!c || c.buf || c.bad || c.q || !SOUND_DATA[k]) return; c.q = true; if (front) liteQ.unshift(k); else liteQ.push(k); litePump(); }
+  function litePump() { // three at a time
+    while (ac && liteBusy < 3 && liteQ.length) {
+      const k = liteQ.shift(), c = clips[k]; liteBusy++; let slot = true;
+      const free = () => { if (!slot) return; slot = false; liteBusy--; litePump(); };
+      const done = (bf) => { c.q = false; const w = c.want; c.want = null; if (bf) { c.buf = bf; if (w && performance.now() - w.t < 350) playClip(k, w.o); } else c.bad = true; free(); }; // (asked for a moment ago: play it now it's here)
+      try { const pr = ac.decodeAudioData(b64buf(SOUND_DATA[k]), (bf) => done(bf), () => done(null)); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { done(null); }
+      setTimeout(free, 5000); // (a decode that never answers gives its place up)
+    }
+  }
+  // a sound file that isn't built into the page (most of the newer voice lines): fetched and decoded once, then played through
+  // the mixer like the clips above, so there are no <audio> players to create, unlock on a tap or run out of
+  function fileClip(file, play) {
+    if (!ac || typeof file !== 'string') return false;
+    const k = 'file:' + file; let c = clips[k]; if (!c) c = clips[k] = { buf: null, srcs: [] };
+    if (c.bad) return false; // couldn't be fetched or decoded: the caller falls back to a player
+    if (!c.buf && !c.q) {
+      c.q = true;
+      const fail = () => { c.q = false; c.bad = true; c.want = null; };
+      try {
+        const got = /^data:/.test(file) ? Promise.resolve(b64buf(file)) : fetch(file).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+        got.then((b) => new Promise((res, rej) => { const pr = ac.decodeAudioData(b, res, rej); if (pr && pr.catch) pr.catch(() => {}); }))
+          .then((bf) => { c.q = false; c.buf = bf; const w = c.want; c.want = null; if (w && performance.now() - w.t < 350) playClip(k, {}); }, fail);
+      } catch (e) { fail(); }
+    }
+    if (play) { if (c.buf) playClip(k, {}); else c.want = { t: performance.now() }; }
+    return true;
+  }
+  // the fighters about to fight (both teams): their sounds are made ready, and the sounds of fighters sitting this one out are let go
+  function warmClips(ids) {
+    if (!IOS_LITE || !ac) return; liteStart();
+    const all = (typeof window !== 'undefined' && window.SKYBREAK_SOUNDS) || {}, team = new Set(ids), need = new Set();
+    for (const id of team) for (const slot in all[id] || {}) for (const file of [].concat(all[id][slot])) {
+      if (typeof file !== 'string' || !/\.(mp3|wav|ogg|m4a)$/i.test(file)) continue;
+      const ck = clipName(id, file); if (SOUND_DATA[ck]) need.add(ck); else { need.add('file:' + file); fileClip(file, false); }
+    }
+    for (const k in SOUND_DATA) if (LITE_BASE.test(k) || team.has(k.slice(0, k.indexOf('/')))) need.add(k);
+    for (const k in clips) { const c = clips[k]; if (c.buf && !need.has(k) && !c.srcs.length && !/^file:data:/.test(k)) c.buf = null; }
+    for (const k of need) if (SOUND_DATA[k]) liteWant(k);
+  }
   function hasClip(k) { return !!SOUND_DATA[k]; }
   function playClip(k, o = {}) {
     if (!ac || SND_QUIET) return; decodeClips();
-    const c = clips[k]; if (!c || !c.buf || !live()) return;
+    const c = clips[k];
+    if (IOS_LITE && c && !c.buf && SOUND_DATA[k]) { if (!o.loop) c.want = { t: performance.now(), o }; liteWant(k, true); } // iPhone mode: not decoded yet, so it goes to the front of the queue and plays the moment it's ready
+    if (!c || !c.buf || !live()) return;
     const src = ac.createBufferSource(); src.buffer = c.buf; if (o.rate) src.playbackRate.value = o.rate; if (o.loop) src.loop = true;
     let out = src; if ((o.vol !== undefined && o.vol !== 1) || o.fade) { const g = ac.createGain(); g.gain.value = o.vol ?? 1; src.connect(g); out = g; src._g = g; }
     out.connect(sfxBus);
@@ -1441,7 +1496,7 @@ const Audio = (() => {
   function recStopFile(file) { if (!VT) return false; for (const h of recFiles[file] || []) recStop(h, 0.01); recFiles[file] = []; return true; }
   function fadeSrc(src, secs) { const g = src && src._g; if (!g || !ac) return; const t = now(); try { const v = g.gain.value; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(v, t); g.gain.linearRampToValueAtTime(0.0001, t + secs); } catch (e) {} }
   function stopClip(k) { const c = clips[k]; if (!c) return; for (const s of c.srcs) { try { s.stop(); } catch (e) {} } c.srcs.length = 0; }
-  return { get ctx() { return ac; }, get master() { return master; }, get recording() { return !!VT; }, recPrepare, recBegin, recTick, recEnd, recFile, recStopFile, routeMusic, init, play, startMusic, playJingle, hasClip, playClip, stopClip, fadeSrc, pauseClips, resumeClips, stopAllClips, decodeClips, dbg, stopMusic, applyVolumes, musicPos: () => (fileEl && fileName && !fileEl.paused ? fileEl.currentTime : null), say, _test, _meter, _play: (n) => { if (ac && S[n]) S[n](ac.currentTime + 0.01, { dur: 0.8 }); }, get state() { return ac ? ac.state : 'none'; }, get time() { return ac ? now() : 0; }, get ready() { return live(); } };
+  return { get ctx() { return ac; }, get master() { return master; }, get recording() { return !!VT; }, recPrepare, recBegin, recTick, recEnd, recFile, recStopFile, routeMusic, init, play, startMusic, playJingle, hasClip, playClip, stopClip, fileClip, warmClips, fadeSrc, pauseClips, resumeClips, stopAllClips, decodeClips, dbg, stopMusic, applyVolumes, musicPos: () => (fileEl && fileName && !fileEl.paused ? fileEl.currentTime : null), say, _test, _meter, _play: (n) => { if (ac && S[n]) S[n](ac.currentTime + 0.01, { dur: 0.8 }); }, get state() { return ac ? ac.state : 'none'; }, get time() { return ac ? now() : 0; }, get ready() { return live(); } };
 })();
 // set only while a finished battle updates, once its music has faded: nothing it does makes a sound any more (assist ready, hits, voices).
 // The victory sequence and the win lines are let through (see Battle.update)
@@ -1481,6 +1536,7 @@ const CharSounds = {
   cache: {}, unlocked: false,
   // every file gets a small pool of preloaded players up front, so the first play isn't late or silent
   init() {
+    if (IOS_LITE) return; // iPhone mode: no players made up front or set off by the first tap; these files go through the mixer instead (Audio.fileClip)
     const all = (typeof window !== 'undefined' && window.SKYBREAK_SOUNDS) || {};
     for (const id in all) for (const k in all[id]) for (const file of [].concat(all[id][k])) if (typeof file === 'string' && /\.(mp3|wav|ogg|m4a)$/i.test(file) && !Audio.hasClip(clipName(id, file))) this.pool(file); // only real sound files (not captions or built-in 'sfx:' sounds)
     // Safari only lets a player make sound once it has been started from a key press / click, so unlock them all on the first one
@@ -1494,12 +1550,13 @@ const CharSounds = {
   },
   pool(file) {
     let p = this.cache[file];
-    if (!p) { p = this.cache[file] = []; for (let i = 0; i < 4; i++) { const a = new window.Audio(); a.preload = 'auto'; a.src = file; try { a.load(); } catch (e) {} p.push(a); } }
+    if (!p) { p = this.cache[file] = []; for (let i = 0; i < (IOS_LITE ? 1 : 4); i++) { const a = new window.Audio(); a.preload = 'auto'; a.src = file; try { a.load(); } catch (e) {} p.push(a); } }
     return p;
   },
-  stop(file) { if (Audio.recStopFile(file)) return; for (const a of this.cache[file] || []) { try { a.pause(); a.currentTime = 0; } catch (e) {} } },
+  stop(file) { if (Audio.recStopFile(file)) return; if (IOS_LITE) Audio.stopClip('file:' + file); for (const a of this.cache[file] || []) { try { a.pause(); a.currentTime = 0; } catch (e) {} } },
   play(file) {
     if (Audio.recFile(file, clamp(Settings.sfx ?? 0.85, 0, 1))) return;
+    if (IOS_LITE && Audio.fileClip(file, true)) return; // iPhone mode: through the mixer (a player only if the file can't be fetched)
     const p = this.pool(file);
     let a = p.find((x) => x.paused || x.ended);
     if (!a) { a = p.reduce((o, x) => (x.currentTime > o.currentTime ? x : o), p[0]); try { a.pause(); } catch (e) {} } // all busy: reuse the one furthest along
@@ -15225,12 +15282,22 @@ const Palettes = {
       try {
         const W = base.width, H = base.height, cv = mkCanvas(W, H), g = cv.getContext('2d'); g.drawImage(base, 0, 0);
         const d = g.getImageData(0, 0, W, H); d.data.set(palRecolour(d.data, W, H, s.fw, s.fh, c.source, pal)); g.putImageData(d, 0, 0);
-        e.img = cv; e.ok = true;
+        e.img = cv; e.ok = true; if (IOS_LITE) { e.used = ++this.liteN; this.liteList.push({ list, i, e }); this.liteTrim(); }
       } catch (err) {
         if (file) { const im = new Image(); im.onload = () => { e.img = im; e.ok = true; }; im.onerror = () => console.warn('Skybreak: could not load ' + file); im.src = file; }
       }
     }
+    if (IOS_LITE) e.used = ++this.liteN;
     return e.ok ? e.img : base;
+  },
+  // iPhone mode: every recoloured sheet is a full copy of the sprite sheet (about 25 MB) and a phone only lets a page keep so many,
+  // so only the ones in use are kept (a 3v3's six, limiters-off and cinematic copies). Past that the one used longest ago is let
+  // go, and it's simply made again if it's wanted later
+  liteN: 0, liteList: [], LITE_SHEETS: 9,
+  liteTrim() {
+    const L = this.liteList; if (L.length <= this.LITE_SHEETS) return;
+    L.sort((a, b) => a.e.used - b.e.used);
+    while (L.length > this.LITE_SHEETS) { const o = L.shift(), cv = o.e.img; if (o.list[o.i] === o.e) o.list[o.i] = undefined; o.e.img = null; o.e.ok = false; if (cv && cv.getContext) { try { cv.width = 0; cv.height = 0; } catch (err) {} } } // (emptied so the phone gives the memory back straight away)
   },
   art: {},
   hand: {},
@@ -18663,7 +18730,7 @@ function makeBattleCfg(mode, t0, t1, stage, diff) {
 
 class VsScene {
   constructor(cfg) {
-    this.cfg = cfg; this.t = 0; V3.load(); this.warmQ = Palettes.warmTasks(cfg); // chosen palettes are made here, one step per frame, not mid-fight
+    this.cfg = cfg; this.t = 0; V3.load(); this.warmQ = Palettes.warmTasks(cfg); try { Audio.warmClips([].concat(...cfg.teams)); } catch (e) {} // chosen palettes are made here, one step per frame, not mid-fight
     // characters without a cut-out illustration show their animated sprite instead
     this.shows = cfg.teams.map((tm, s) => (V3_ART[tm[0]] ? null : new Showcase(ROSTER[tm[0]], s === 0 ? 1 : -1)));
   }
@@ -22351,7 +22418,7 @@ const DBG = typeof location !== 'undefined' && /[?&]debug\b/.test(location.searc
       const a = (() => { try { return Audio.dbg(); } catch (e) { return { state: 'err ' + e.message }; } })(), c = Game.canvas, sc = Game.scene;
       el.textContent = 'fps ' + (this.n * 1000 / this.t).toFixed(0) + '  worst ' + this.worst.toFixed(0) + 'ms  slow ' + this.slow + '  update ' + (this.up / this.n).toFixed(1) + 'ms  draw ' + (this.dr / this.n).toFixed(1) + 'ms\n'
         + 'canvas ' + (c ? c.width + 'x' + c.height : '?') + '  dpr ' + (window.devicePixelRatio || 1) + '  cap ' + (Game.dprCap || 2) + '  win ' + innerWidth + 'x' + innerHeight + '  ' + (sc ? sc.constructor.name : '?') + '\n'
-        + 'audio ' + a.state + ' ' + (a.rate || '') + '  clips ' + (a.clips || '') + '\nmusic ' + (a.music || '') + '\n'
+        + 'audio ' + a.state + ' ' + (a.rate || '') + (IOS_LITE ? '  iPhone mode' : '') + '  clips ' + (a.clips || '') + '\nmusic ' + (a.music || '') + '\n'
         + 'errors ' + this.errs + (this.last ? '  ' + this.last : '') + '\n' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '').slice(0, 90);
       this.n = 0; this.t = 0; this.slow = 0; this.worst = 0; this.up = 0; this.dr = 0; },
     err(m) { this.errs++; this.last = String(m).slice(0, 110); } };
