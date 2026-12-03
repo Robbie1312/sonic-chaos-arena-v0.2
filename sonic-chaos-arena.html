@@ -22975,7 +22975,7 @@ const LiveRecorder = {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
 };
-window.addEventListener('keydown', (e) => { if (e.code === 'KeyR' && e.shiftKey && !e.repeat) { e.preventDefault(); Recorder.toggle(); } });
+// (public release: the built-in recorder is switched off, so Shift + R does nothing)
 function start(data) {
   Settings.load(); Binds.load(); // (the controls: Options > Controls)
   SaveData.boot(); // (save codes: Options > Save Data)
