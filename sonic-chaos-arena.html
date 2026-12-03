@@ -20796,6 +20796,7 @@ const OPTION_TIPS = {
   'TIME LIMIT': 'How long each round lasts.',
   'TEAM SIZE': 'Fighters per team, from 1 v 1 up to 3 v 3.',
   'DEFAULT CPU LEVEL': 'How hard the CPU fights unless you change it before a battle.',
+  'SAVE DATA': 'Your unlocks as a code. Copy it to keep them safe, or enter one to bring them back in another browser, on another device or in a newer version.',
   'BACK': 'Settings are remembered on this device.',
 };
 class OptionsScene {
@@ -20814,6 +20815,7 @@ class OptionsScene {
       { label: 'TIME LIMIT', v: Settings.timer ? Settings.timer + ' SEC' : 'NONE', ch: (d) => { const L = [99, 180, 240, 300, 0]; Settings.timer = L[(L.indexOf(Settings.timer) + (d > 0 ? 1 : L.length - 1)) % L.length]; } },
       { label: 'TEAM SIZE', v: Settings.teamSize + (Settings.teamSize === 1 ? ' FIGHTER' : ' FIGHTERS'), ch: (d) => { Settings.teamSize = clamp(Settings.teamSize + d, 1, 3); } },
       { label: 'DEFAULT CPU LEVEL', v: AI_LEVELS[Settings.difficulty].name, ch: (d) => { Settings.difficulty = clamp(Settings.difficulty + d, 0, 2); } },
+      { label: 'SAVE DATA', v: 'SAVE CODES ▶', go: () => { sfx('confirm'); Game.go(new SaveDataScene(this)); } },
       { label: 'BACK', v: '', back: true },
     ];
   }
@@ -20835,7 +20837,7 @@ class OptionsScene {
     V3.chrome(ctx, 'OPTIONS', 70, 88, 66);
     const items = this.items();
     items.forEach((x, i) => {
-      const on = i === this.sel, y = 112 + i * 48, xx = 66 + (on ? 22 : 0), w = 690, h = 43; // 48px rows: eleven fit above the controls bar
+      const on = i === this.sel, y = 110 + i * 44, xx = 66 + (on ? 22 : 0), w = 690, h = 40; // 44px rows: twelve fit above the controls bar
       if (x.back) {
         const r = drawBtn(ctx, 80, y + 6, 200, 44, '◀ BACK', on, { font: fD(20, 800), k: 12 });
         UI.reg(r.x, r.y, r.w, r.h, () => this.leave(), () => { this.sel = i; });
@@ -20877,6 +20879,286 @@ class OptionsScene {
     footHints(ctx, [[['W', 'S'], 'MOVE'], [['A', 'D'], 'CHANGE'], [['K'], 'BACK']]);
   }
 }
+
+// ===================== SAVE DATA: save codes =====================
+// Progress lives in the browser's storage (trophies, rival themes heard, secrets found, best arcade score), so it is tied to one
+// browser on one device. A save code carries it anywhere: Options > SAVE DATA shows the player's code and takes one in.
+// Entering a code only ever ADDS to what is already there; it can't take anything away.
+//
+// The code is a list of yes / no answers, one for each line of SAVE_IDS, in this order.
+// !! ONLY EVER ADD NEW LINES TO THE END OF SAVE_IDS. Never reorder, rename or remove one: older codes would then unlock the wrong things. !!
+// T: a fighter's CHAOS ARENA trophy (Trophies)   R: something in RivalSeen (a rival theme, a secret, a Level 5 artwork)   S: a yes / no in Settings
+const SAVE_IDS = [
+  'T:sonic', 'T:tails', 'T:knuckles', 'T:amy', 'T:shadow', 'T:metal', 'T:rouge', 'T:cream', 'T:espio', 'T:darksonic',
+  'R:darksonic', 'R:art:supersonic2', 'R:art:supershadow',
+  'R:rival:shadow-metal', 'R:rival:sonic-metal', 'R:rival:sonic-shadow', 'R:rival:sonic-knuckles', 'R:rival:knuckles-rouge', 'R:rival:knuckles-espio',
+  'S:tutDone',
+  // v0.3 and later: new lines go here
+];
+const SAVE_PREFIX = 'SCA1', SAVE_MAX = 40; // SCA1 = save code layout 1; the longest code the entry box takes
+const SaveData = {
+  vKey: 'sca-save-v', VERSION: 1, // how this browser's stored progress is laid out. A later version that stores something differently raises this and converts the old data in boot()
+  boot() {
+    try {
+      const v = parseInt(localStorage.getItem(this.vKey) || '0', 10) || 0;
+      // (nothing to convert yet. Later: if (v < 2) { ...read the old keys, write the new ones... })
+      if (v < this.VERSION) localStorage.setItem(this.vKey, String(this.VERSION));
+    } catch (e) {}
+    const miss = this.missing(); if (miss.length) console.warn('Save codes: add these to the END of SAVE_IDS, or codes will not carry them: ' + miss.join(', '));
+  },
+  // anything the game can unlock that the code has no line for (a fighter or rival theme added without updating SAVE_IDS)
+  missing() {
+    const want = Object.keys(ROSTER).map((id) => 'T:' + id);
+    for (const rv of (typeof window !== 'undefined' && window.SKYBREAK_RIVALS) || []) if (rv && rv.music && rv.pair) want.push('R:rival:' + rv.pair.join('-'));
+    return want.filter((id) => !SAVE_IDS.includes(id));
+  },
+  has(id) { const k = id.slice(2); return id[0] === 'T' ? Trophies.has(k) : id[0] === 'R' ? RivalSeen.has(k) : !!Settings[k]; },
+  give(id) { const k = id.slice(2); if (id[0] === 'T') return Trophies.add(k); if (id[0] === 'R') return RivalSeen.add(k); if (Settings[k]) return false; Settings[k] = true; Settings.save(); return true; },
+  state() { return { ids: SAVE_IDS.map((id) => this.has(id)), best: ArcadeBest.get() }; },
+  // what a set of lines amounts to, for the screen
+  count(ids) {
+    const o = { trophies: 0, themes: 0, secrets: 0, tut: false };
+    for (const id of ids) { if (id[0] === 'T') o.trophies++; else if (id.startsWith('R:rival:')) o.themes++; else if (id[0] === 'R') o.secrets++; else if (id === 'S:tutDone') o.tut = true; }
+    return o;
+  },
+  crc(bytes) { let c = 0xffff; for (const b of bytes) { c ^= b << 8; for (let i = 0; i < 8; i++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; } return c; },
+  // the code: how many lines, the yes / no answers, the best score, and a check number that catches typing mistakes;
+  // written in the room codes' letters (no I, O, 0 or 1 to mix up), in groups of four
+  encode(st) {
+    st = st || this.state();
+    const n = st.ids.length, by = [n];
+    for (let i = 0; i < n; i += 8) { let b = 0; for (let j = 0; j < 8 && i + j < n; j++) if (st.ids[i + j]) b |= 1 << j; by.push(b); }
+    let v = Math.max(0, Math.min(0x7fffffff, Math.round(st.best) || 0)); do { let b = v & 0x7f; v = Math.floor(v / 128); if (v) b |= 0x80; by.push(b); } while (v);
+    const c = this.crc(by); by.push(c >> 8, c & 0xff);
+    let bits = 0, nb = 0, s = '';
+    for (const b of by) { bits = (bits << 8) | b; nb += 8; while (nb >= 5) { s += NET_CODE_CHARS[(bits >> (nb - 5)) & 31]; nb -= 5; } bits &= (1 << nb) - 1; }
+    if (nb) s += NET_CODE_CHARS[(bits << (5 - nb)) & 31];
+    return SAVE_PREFIX + '-' + s.match(/.{1,4}/g).join('-');
+  },
+  // a typed or pasted code, down to its letters (without the SCA1 at the front)
+  clean(str) { return String(str || '').toUpperCase().replace(/^\s*SCA1(?![A-Z0-9])[\s\-:]*/, '').split('').filter((ch) => NET_CODE_CHARS.includes(ch)).join(''); },
+  newer(str) { return /^\s*SCA[2-9]/i.test(String(str || '')); }, // a code in a later layout than this version knows
+  parse(s) {
+    if (s.length < 8) return null;
+    const by = []; let bits = 0, nb = 0;
+    for (const ch of s) { bits = (bits << 5) | NET_CODE_CHARS.indexOf(ch); nb += 5; if (nb >= 8) { by.push((bits >> (nb - 8)) & 0xff); nb -= 8; } bits &= (1 << nb) - 1; }
+    if (bits) return null; // (the spare bits at the end are always 0)
+    const n = by[0], nBytes = Math.ceil(n / 8); let p = 1 + nBytes;
+    if (!n || by.length < p + 3) return null;
+    let best = 0, mul = 1, k = 0;
+    for (;;) { if (p >= by.length || k++ > 4) return null; const b = by[p++]; best += (b & 0x7f) * mul; mul *= 128; if (!(b & 0x80)) break; }
+    if (by.length !== p + 2 || this.crc(by.slice(0, p)) !== ((by[p] << 8) | by[p + 1])) return null;
+    const ids = []; for (let i = 0; i < n && i < SAVE_IDS.length; i++) if (by[1 + (i >> 3)] & (1 << (i & 7))) ids.push(SAVE_IDS[i]);
+    return { ok: true, ids, best, more: n > SAVE_IDS.length }; // more: it also holds things from a newer version, which this one leaves alone
+  },
+  decode(str) {
+    if (this.newer(str)) return { ok: false, why: 'newer' };
+    const s = this.clean(str); if (s.length < 8) return { ok: false, why: 'short' };
+    return this.parse(s) || (s.startsWith('SCA') && this.parse(s.slice(3))) || { ok: false, why: 'bad' }; // (SCA typed in front without the 1, which isn't one of the letters)
+  },
+  // what a decoded code would add here
+  diff(d) { const add = d.ids.filter((id) => !this.has(id)); return { add, n: this.count(add), best: d.best > ArcadeBest.get() ? d.best : 0 }; },
+  apply(d) { const got = d.ids.filter((id) => this.give(id)); if (d.best > ArcadeBest.get()) ArcadeBest.set(d.best); return got; },
+};
+// The clipboard. Safari (iPhone, iPad, Mac) only lets a page copy or paste inside the tap or key press itself, so SaveDataScene.gesture()
+// calls these straight from the browser's own event; the game loop calls them too, for gamepads.
+const SaveClip = {
+  write(str, ok, fail) {
+    const good = () => { ok && ok(); }, bad = () => { if (this.legacy(str)) good(); else fail && fail(); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(str).then(good, bad); return; } } catch (e) {}
+    bad();
+  },
+  legacy(str) { // the old way, for browsers and pages (opened straight from a file) without the clipboard API
+    try {
+      const ta = document.createElement('textarea'); ta.value = str; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;font-size:16px';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, str.length);
+      const ok = document.execCommand('copy'); document.body.removeChild(ta);
+      try { Game.canvas.focus({ preventScroll: true }); } catch (e) {}
+      return !!ok;
+    } catch (e) { return false; }
+  },
+  read(ok, fail) {
+    try { if (navigator.clipboard && navigator.clipboard.readText) { navigator.clipboard.readText().then((s) => ok(String(s || '')), () => { fail && fail(); }); return; } } catch (e) {}
+    fail && fail();
+  },
+};
+const SAVE_ROWS = ['COPY SAVE CODE', 'ENTER A SAVE CODE', 'BACK'];
+class SaveDataScene {
+  constructor(back) { this.back = back; this.t = 0; this.sel = 0; this.page = 'main'; this.entry = ''; this.cell = 0; this.sel2 = 0; this.err = null; this.note = null; this.copied = -999; this.copyFail = -999; this.pasteFail = -999; this.press = null; this.refresh(); V3.load(); }
+  refresh() { const st = SaveData.state(); this.code = SaveData.encode(st); this.have = SaveData.count(SAVE_IDS.filter((id, i) => st.ids[i])); this.best = st.best; }
+  enter() { Audio.startMusic('options', 'menu'); NET_PASTE = null; }
+  leave() { sfx('back'); Game.go(this.back || new OptionsScene()); }
+  toMain(sound) { this.page = 'main'; this.err = null; if (sound !== false) sfx('back'); }
+  copy(inPress) {
+    if (!inPress) sfx('pick');
+    SaveClip.write(this.code, () => { this.copied = this.t; }, () => { this.copyFail = this.t; });
+  }
+  paste() { SaveClip.read((s) => { NET_PASTE = s; }, () => { this.pasteFail = this.t; }); }
+  // Called from the browser's own pointer and key events (see SaveClip): a press that started and ended on COPY or PASTE, or a key that picks COPY
+  gesture(e) {
+    if (Game.next) return;
+    if (e.type === 'keydown') {
+      if (e.repeat || this.page !== 'main') return;
+      const B = Binds.get(), okKey = [...B.p1.L, 'Space', 'Enter', 'NumpadEnter'].includes(e.code);
+      if ((e.code === 'KeyC' && !e.shiftKey) || (this.sel === 0 && okKey)) this.copy(true);
+      return;
+    }
+    if (e.target !== Game.canvas) return;
+    const p = toLogical(e.clientX, e.clientY), inR = (r) => !!r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    const on = this.page === 'main' && inR(this.rCopy) ? 'copy' : this.page === 'enter' && inR(this.rPaste) ? 'paste' : null;
+    if (e.type === 'pointerdown') { this.press = on; return; }
+    const was = this.press; this.press = null;
+    if (on && on === was) { if (on === 'copy') this.copy(true); else this.paste(); }
+  }
+  add(ch) { if (this.entry.length < SAVE_MAX) { this.entry += ch; this.err = null; sfx('cursor'); } }
+  del() { if (this.entry) { this.entry = this.entry.slice(0, -1); this.err = null; sfx('back'); } }
+  submit() {
+    const d = SaveData.decode(this.entry);
+    if (!d.ok) { this.err = { t: this.t, str: d.why === 'short' ? 'THAT CODE IS TOO SHORT. CHECK IT AND TRY AGAIN.' : "THAT CODE ISN'T RIGHT. CHECK IT AND TRY AGAIN." }; sfx('block'); return; }
+    this.dec = d; this.df = SaveData.diff(d); this.nothing = !this.df.add.length && !this.df.best; this.page = 'confirm'; this.sel2 = 0; sfx('confirm');
+  }
+  applyCode() {
+    const got = SaveData.apply(this.dec), n = got.length;
+    this.refresh(); this.page = 'main'; this.sel = 0; this.entry = '';
+    Toast.show({ head: 'SAVE DATA RESTORED!', title: n ? n + (n === 1 ? ' unlock added' : ' unlocks added') : 'Best score updated', sub: 'Trophies, themes and secrets are in Extras' });
+  }
+  // the code: typed on a keyboard (or pasted), or picked off the on-screen grid with a pad, the mouse or a finger
+  typing(m) {
+    if (NET_PASTE != null) {
+      const raw = NET_PASTE; NET_PASTE = null;
+      if (SaveData.newer(raw)) { this.err = { t: this.t, str: 'THAT CODE IS FROM A NEWER VERSION OF THE GAME.' }; sfx('block'); }
+      else { const s = SaveData.clean(raw).slice(0, SAVE_MAX); if (s) { this.entry = s; this.err = null; this.cell = NET_CODE_CHARS.length + 2; sfx('pick'); } else { this.err = { t: this.t, str: 'NOTHING TO PASTE. COPY A SAVE CODE FIRST.' }; sfx('block'); } }
+    }
+    const cmd = ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'].some((c) => Keys.down.has(c)); // (Ctrl / Cmd + V pastes: the V isn't typed)
+    let typed = false;
+    for (const code of Keys.hit) {
+      let ch = null;
+      if (/^Key[A-Z]$/.test(code)) ch = code[3]; else if (/^(Digit|Numpad)[0-9]$/.test(code)) ch = code.slice(-1);
+      if (ch) { typed = true; if (!cmd && NET_CODE_CHARS.includes(ch)) this.add(ch); }
+      if (code === 'Backspace' || code === 'Delete') { typed = true; this.del(); }
+      if (code === 'Enter' || code === 'NumpadEnter') { typed = true; this.submit(); return; }
+      if (code === 'Escape') { typed = true; this.toMain(); return; }
+    }
+    if (typed || [...Keys.hit].some((c) => !c.startsWith('Arrow')) || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyJ', 'KeyK'].some((c) => Keys.down.has(c))) return; // the keyboard types; arrows, pads and fingers use the grid
+    // the grid: 8 x 4 letters, then DELETE, PASTE and CONFIRM
+    const N = NET_CODE_CHARS.length, cols = 8, under = (col) => N + (col < 3 ? 0 : col < 5 ? 1 : 2), above = [1, 3, 6];
+    let c = this.cell;
+    if (m.left) c = c >= N ? N + (c - N + 2) % 3 : (c % cols === 0 ? c + cols - 1 : c - 1);
+    if (m.right) c = c >= N ? N + (c - N + 1) % 3 : (c % cols === cols - 1 ? c - cols + 1 : c + 1);
+    if (m.down) c = c >= N ? above[c - N] : c + cols >= N ? under(c % cols) : c + cols;
+    if (m.up) c = c >= N ? N - cols + above[c - N] : c < cols ? under(c % cols) : c - cols;
+    if (c !== this.cell) { this.cell = c; sfx('cursor'); }
+    if (m.ok) this.tap(this.cell, true);
+    else if (m.back) { if (this.entry && lastInputKind === 'pad') this.del(); else this.toMain(); }
+    if (Menu.act.start && lastInputKind === 'pad') this.submit();
+  }
+  tap(c, byButton) {
+    const N = NET_CODE_CHARS.length;
+    if (c < N) this.add(NET_CODE_CHARS[c]);
+    else if (c === N) this.del();
+    else if (c === N + 1) { if (byButton) this.paste(); } // (a tap or click pastes from gesture(), inside the press itself)
+    else this.submit();
+  }
+  update() {
+    this.t++; UI.process();
+    const m = Menu.act;
+    if (this.page === 'main') {
+      const n = SAVE_ROWS.length;
+      if (m.up) { this.sel = (this.sel + n - 1) % n; sfx('cursor'); }
+      if (m.down) { this.sel = (this.sel + 1) % n; sfx('cursor'); }
+      if (Keys.hit.has('KeyC') && !Keys.down.has('ShiftLeft') && !Keys.down.has('ShiftRight')) { this.sel = 0; this.copy(); }
+      else if (m.ok) this.pick(this.sel);
+      if (m.back) this.leave();
+    } else if (this.page === 'enter') this.typing(m);
+    else {
+      if (!this.nothing && (m.left || m.right || m.up || m.down)) { this.sel2 = 1 - this.sel2; sfx('cursor'); }
+      if (m.ok) { if (this.nothing || this.sel2 === 1) this.toMain(); else this.applyCode(); }
+      else if (m.back) { this.page = 'enter'; sfx('back'); }
+    }
+  }
+  pick(i, byPointer) {
+    this.sel = i;
+    if (i === 0) { if (byPointer) sfx('pick'); else this.copy(); } // (a tap or click copies from gesture(), inside the press itself)
+    else if (i === 1) { sfx('confirm'); this.page = 'enter'; this.entry = ''; this.cell = 0; this.err = null; NET_PASTE = null; }
+    else this.leave();
+  }
+  panel(ctx, x, y, w, h, line) { V3.poly(ctx, [x + 14, y, x + w, y, x + w - 14, y + h, x, y + h]); ctx.fillStyle = 'rgba(5,12,40,0.92)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = line || '#2a3d78'; ctx.stroke(); }
+  // the code in its box, as big as fits
+  codeLine(ctx, s, x, y, w, h, cursor) {
+    this.panel(ctx, x, y, w, h, cursor ? '#7fd4ff' : '#2a3d78');
+    let size = 46; ctx.save(); for (; size > 22; size -= 2) { ctx.font = fD(size, 800); if (ctx.measureText(s + '_').width <= w - 70) break; } ctx.restore();
+    const ty = y + h / 2 + size * 0.36;
+    ctx.save(); ctx.font = fD(size, 800); const tw = ctx.measureText(s).width; ctx.restore();
+    const tx = cursor ? x + 40 : x + w / 2 - tw / 2;
+    text(ctx, s, tx, ty, { font: fD(size, 800), fill: '#ffffff', stroke: '#000', lw: 5 });
+    if (cursor && Math.floor(this.t / 20) % 2 === 0) { ctx.fillStyle = '#7fd4ff'; ctx.fillRect(tx + tw + 6, ty + 4, size * 0.5, 5); }
+  }
+  key(ctx, r, lab, on, hi, small) {
+    V3.poly(ctx, [r.x + 6, r.y, r.x + r.w, r.y, r.x + r.w - 6, r.y + r.h, r.x, r.y + r.h]);
+    ctx.fillStyle = on ? '#0b5fae' : hi ? '#123d74' : 'rgba(12,22,60,0.9)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = on ? '#7fd4ff' : '#1d2c5e'; ctx.stroke();
+    text(ctx, lab, r.x + r.w / 2, r.y + r.h / 2 + 8, { font: fD(small ? 26 : 20, 800), align: 'center', fill: '#ffffff' });
+  }
+  draw(ctx) {
+    UI.clear();
+    blueprintBg(ctx, this.t, V3_ART.tails ? 'tails' : 'knuckles', 1000, 80, 600, 0.45);
+    V3.chrome(ctx, 'SAVE DATA', 70, 88, 66);
+    const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    if (this.page === 'main') {
+      V3.label(ctx, 'YOUR SAVE CODE', 96, 150, 14, V3.soft, 6);
+      this.codeLine(ctx, this.code, 96, 166, 700, 96, false);
+      wrapText(ctx, 'This code holds your trophies, rival themes, secrets and best arcade score. Keep it somewhere safe: enter it in another browser, on another device, or in a newer version of the game, and they all come back.', 100, 302, 690, 26, { font: fU(18, 600), fill: '#c8d4e8' });
+      // what is in it
+      this.panel(ctx, 850, 166, 360, 214);
+      V3.label(ctx, 'IN YOUR SAVE', 884, 200, 12, V3.gold, 4);
+      const rows = [['TROPHIES', String(this.have.trophies)], ['RIVAL THEMES', String(this.have.themes)], ['SECRETS FOUND', String(this.have.secrets)], ['ARCADE BEST', num(this.best)]];
+      rows.forEach(([a, b], i) => { const y = 238 + i * 34; text(ctx, a, 884, y, { font: fU(18, 700), fill: '#9fb0c8' }); text(ctx, b, 1180, y, { font: fD(22, 800), align: 'right', fill: '#ffffff' }); });
+      SAVE_ROWS.forEach((lab, i) => {
+        const on = i === this.sel, back = i === 2;
+        const r = drawBtn(ctx, back ? 110 : 110, 420 + i * 60 + (back ? 14 : 0), back ? 200 : 430, 48, back ? '◀ BACK' : lab, on, { font: fD(22, 800), k: 12 });
+        if (i === 0) this.rCopy = r;
+        UI.reg(r.x, r.y, r.w, r.h, () => this.pick(i, true), () => { this.sel = i; });
+      });
+      if (this.t - this.copied < 150) V3.label(ctx, 'COPIED!', 584, 452, 14, '#7dffa0', 4);
+      else if (this.copyFail > this.copied && this.t - this.copyFail < 360 && this.t - this.copyFail > 12) V3.label(ctx, "COULDN'T COPY IT HERE: WRITE IT DOWN INSTEAD", 584, 452, 11, '#ffb27a', 2);
+      footHints(ctx, [[['W', 'S'], 'MOVE'], [['J'], 'SELECT'], [['C'], 'COPY'], [['K'], 'BACK']]);
+    } else if (this.page === 'enter') {
+      V3.label(ctx, 'ENTER A SAVE CODE', 96, 150, 14, V3.soft, 6);
+      const shown = SAVE_PREFIX + '-' + (this.entry.match(/.{1,4}/g) || []).join('-');
+      this.codeLine(ctx, shown, 96, 166, 700, 96, true);
+      const N = NET_CODE_CHARS.length, cols = 8, gx = 96, gy = 296, cw = 56, ch = 48, wide = 162;
+      for (let i = 0; i < N + 3; i++) {
+        const r = i < N ? { x: gx + (i % cols) * (cw + 6), y: gy + Math.floor(i / cols) * (ch + 6), w: cw, h: ch } : { x: gx + (i - N) * (wide + 6), y: gy + 4 * (ch + 6), w: wide - 6, h: ch };
+        this.key(ctx, r, i < N ? NET_CODE_CHARS[i] : i === N ? 'DELETE' : i === N + 1 ? 'PASTE' : 'CONFIRM', i === this.cell && lastInputKind === 'pad', i === N + 2 && this.entry.length >= 8, i < N);
+        if (i === N + 1) this.rPaste = r;
+        UI.reg(r.x, r.y, r.w, r.h, () => { this.cell = i; this.tap(i, false); });
+      }
+      if (this.err && this.t - this.err.t < 300) V3.label(ctx, this.err.str, 96, 610, 12, '#ff8a7a', 2);
+      else if (this.t - this.pasteFail < 300) V3.label(ctx, "COULDN'T PASTE HERE: TYPE THE CODE, OR PICK ITS LETTERS", 96, 610, 12, '#ffb27a', 2);
+      wrapText(ctx, 'Type the code, paste it, or pick its letters. The SCA1 at the front is already there. Entering a code only adds to your save: nothing you have is lost.', 680, 330, 500, 28, { font: fU(19, 600), fill: '#c8d4e8' });
+      V3.label(ctx, 'PASTING WORKS TOO (CTRL + V)', 680, 640, 11, V3.soft, 3);
+      footHints(ctx, [[['TYPE'], 'THE CODE'], [['ENTER'], 'CONFIRM'], [['ESC'], 'BACK']], 680, 690);
+    } else {
+      const d = this.df, lines = [];
+      if (d.n.trophies) lines.push('+ ' + d.n.trophies + (d.n.trophies === 1 ? ' TROPHY' : ' TROPHIES'));
+      if (d.n.themes) lines.push('+ ' + d.n.themes + (d.n.themes === 1 ? ' RIVAL THEME' : ' RIVAL THEMES'));
+      if (d.n.secrets) lines.push('+ ' + d.n.secrets + (d.n.secrets === 1 ? ' SECRET' : ' SECRETS'));
+      if (d.n.tut) lines.push('+ TUTORIAL COMPLETE');
+      if (d.best) lines.push('ARCADE BEST ' + num(d.best) + '  (YOURS: ' + num(this.best) + ')');
+      V3.label(ctx, this.nothing ? 'NOTHING NEW' : 'THIS CODE ADDS', 96, 150, 14, V3.soft, 6);
+      this.panel(ctx, 96, 166, 700, this.nothing ? 110 : 60 + lines.length * 40, this.nothing ? '#2a3d78' : '#7fd4ff');
+      if (this.nothing) wrapText(ctx, 'You already have everything in this code. Nothing will change.', 136, 216, 620, 28, { font: fU(20, 600), fill: '#dfe6f2' });
+      else lines.forEach((l, i) => text(ctx, l, 140, 216 + i * 40, { font: fD(26, 800), fill: i < lines.length && l[0] === '+' ? '#7dffa0' : '#ffffff', stroke: '#000', lw: 4 }));
+      const by = (this.nothing ? 296 : 246 + lines.length * 40) + 20;
+      if (!this.nothing) wrapText(ctx, 'Everything already in your save stays as it is.' + (this.dec.more ? ' (This code also holds things from a newer version of the game, which this version leaves out.)' : ''), 100, by, 690, 26, { font: fU(18, 600), fill: '#c8d4e8' });
+      const yb = by + (this.nothing ? 0 : this.dec.more ? 80 : 40);
+      if (this.nothing) { const r = drawBtn(ctx, 110, yb, 200, 48, '◀ BACK', true, { font: fD(22, 800), k: 12 }); UI.reg(r.x, r.y, r.w, r.h, () => this.toMain()); }
+      else ['ADD TO MY SAVE', 'CANCEL'].forEach((lab, i) => { const r = drawBtn(ctx, 110 + i * 370, yb, i ? 220 : 330, 48, lab, i === this.sel2, { font: fD(22, 800), k: 12 }); UI.reg(r.x, r.y, r.w, r.h, () => { this.sel2 = i; if (i) this.toMain(); else this.applyCode(); }, () => { this.sel2 = i; }); });
+      footHints(ctx, this.nothing ? [[['J'], 'BACK']] : [[['A', 'D'], 'CHOOSE'], [['J'], 'SELECT'], [['K'], 'BACK']]);
+    }
+  }
+}
+if (typeof window !== 'undefined') for (const ev of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(ev, (e) => { try { const sc = Game.scene; if (sc instanceof SaveDataScene) sc.gesture(e); } catch (er) {} }, true);
 
 // ---- main.js ----
 // ===================== MAIN: loop, scenes, resize, boot =====================
@@ -22696,6 +22978,7 @@ const LiveRecorder = {
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyR' && e.shiftKey && !e.repeat) { e.preventDefault(); Recorder.toggle(); } });
 function start(data) {
   Settings.load(); Binds.load(); // (the controls: Options > Controls)
+  SaveData.boot(); // (save codes: Options > Save Data)
   Sprites.init(); CharSounds.init();
   try { if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches && localStorage.getItem('skybreak-rush-settings') === null) Settings.shake = false; } catch (e) {}
   if (data && data.settings) Object.assign(Settings, data.settings);
@@ -22709,7 +22992,7 @@ function start(data) {
     ]).catch(() => {});
   }
   try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ settings: Object.assign({}, Settings) })); } catch (e) {}
-  window.__SB = { get Recorder() { return Recorder; }, SoundTestScene, CreditsScene, arcadeFoes, rivalFor, MuseumInspScene, museumArtList, RivalSeen, Toast, get L5_ART_NEW() { return L5_ART_NEW; }, drawMoveList, MuseumCharsScene, MuseumArtScene, CREAM_FX, creamFxImg, ArcadeClearScene, Trophies, mofSky: () => mofSky(), Binds, ControlsScene, keyText, NetState, Online, NetConn, NetLobby, NetLink, NetSession, NetBattle, OnlineScene, NetSelectScene, NetPlay, rawToBits, bitsToRaw, Snap, DetMath, SndGate, LoopSnd, Team, Fighter, TutorialScene, Palettes, Portraits, V3, Audio, TouchCtl, HUD, renderBody, Game, Battle, ROSTER, ROSTER_IDS, STAGES, makeBattleCfg, BattleScene, MenuScene, SelectScene, VsScene, TitleScene, HowToScene, OptionsScene, Settings, Keys, Pointer, blankRaw, GAME_SPEED, Sprites, step(n) { for (let i = 0; i < n; i++) Game.update(); }, draw() { Game.draw(); } };
+  window.__SB = { get Recorder() { return Recorder; }, SoundTestScene, CreditsScene, arcadeFoes, rivalFor, MuseumInspScene, museumArtList, RivalSeen, Toast, get L5_ART_NEW() { return L5_ART_NEW; }, drawMoveList, MuseumCharsScene, MuseumArtScene, CREAM_FX, creamFxImg, ArcadeClearScene, Trophies, mofSky: () => mofSky(), Binds, ControlsScene, keyText, NetState, Online, NetConn, NetLobby, NetLink, NetSession, NetBattle, OnlineScene, NetSelectScene, NetPlay, rawToBits, bitsToRaw, Snap, DetMath, SndGate, LoopSnd, Team, Fighter, TutorialScene, Palettes, Portraits, V3, Audio, TouchCtl, HUD, renderBody, Game, Battle, ROSTER, ROSTER_IDS, STAGES, makeBattleCfg, BattleScene, MenuScene, SelectScene, VsScene, TitleScene, HowToScene, OptionsScene, SaveData, SaveDataScene, SAVE_IDS, Settings, Keys, Pointer, blankRaw, GAME_SPEED, Sprites, step(n) { for (let i = 0; i < n; i++) Game.update(); }, draw() { Game.draw(); } };
   if (!window.__SB_TEST) { _last = performance.now(); requestAnimationFrame(frame); }
 }
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);

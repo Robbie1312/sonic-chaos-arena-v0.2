@@ -23,6 +23,8 @@ sponsored by SEGA.
    the Sound Test and the Credits.
  * Eight colours for every character, each with its own art.
  * Controls you can change, on keyboard and gamepad.
+ * Save codes: keep your unlocks safe and take them to another
+   browser, another device or the next version of the game.
  * And a secret or two. Good luck finding them.
 
 
@@ -51,6 +53,23 @@ its own.
 
 
 --------------------------------------------------------------
+ KEEPING YOUR PROGRESS
+--------------------------------------------------------------
+
+ Your trophies, rival themes, secrets and best Arcade score
+ are remembered by the browser you play in. A different
+ browser or device, or clearing your browsing data, starts
+ you from scratch.
+
+ To keep them safe, go to Options > Save Data and copy your
+ save code. Enter that code in any browser, on any device or
+ in a newer version of the game, and everything comes back.
+ Entering a code only adds to your save: nothing is lost.
+
+ Copy your save code before you move to version 0.3.
+
+
+--------------------------------------------------------------
  GAME MODES
 --------------------------------------------------------------
 
@@ -68,8 +87,8 @@ its own.
                  the controls and basics at a glance.
  EXTRAS ........ The Museum, the Sound Test and the Credits.
  OPTIONS ....... Volume, rival music, announcer voice, screen
-                 shake, touch controls, time limit, team size
-                 and your controls.
+                 shake, touch controls, time limit, team size,
+                 your controls and save codes.
 
 
 --------------------------------------------------------------
