@@ -13715,7 +13715,7 @@ const LOOK_CREAM = Object.assign({}, LOOK_SERA, {
 const CREAM = makeChar({
   id: 'cream', moveSounds: { '5L4': 'voAttack', '5M': 'voAttack', '2M': 'voAttack', '5H': 'voAttack', '2H': 'voAttack', jM: 'voAttack', jH: 'voAttack', blast: 'voCheeseAttack', jblast: 'voCheeseAttack' /* (Cheese's own "Chao!" as he's fired out) */, sp1: 'voAttack', sp2: 'voAttack' } /* one of her attack shouts on her mediums, heavies, combo ender and specials (lights stay quiet), like Amy */, moveNames: { blast: 'Chao Cannon', sp1: 'Chao Rush', sp2: 'Cream Cracker', air: 'Air Chao Cannon' }, name: 'CREAM', longName: 'CREAM & CHEESE' /* select and VS screens; the HUD and in-match text stay CREAM */, title: 'the Rabbit', style: 'Zoner', color: CREAM_ORANGE, energy: CHEESE_BLUE,
   introFly: true, // match intro: flies in on her ears
-  blurb: 'A polite little rabbit who flies by flapping her ears. Her best friend Cheese the Chao does most of the fighting, and Omochao is always happy to help: keep your distance and let them handle it.',
+  blurb: 'Always polite, even mid-fight. Flies by flapping her ears. Her best friend Cheese the Chao does most of the fighting, and Omochao is always happy to help: keep your distance and let them handle it.',
   rating: { power: 2, speed: 3, range: 5, ease: 4 },
   look: LOOK_CREAM,
   stats: { hp: 820, walk: 6.6, back: 5.0, jump: 17, dash: 18, atk: 0.96, fly: true, flyTime: 120 },
@@ -15427,6 +15427,8 @@ const SPRITE_ROW_SWAP = {
 // each character's charge frames, shifted [x, y] (sheet pixels, before flipping) so their feet stay where the idle's are: no jitter as it loops
 const CHARGE_SHIFT = {'sonic': [[-2, 1], [-2, 1]], 'darksonic': [[-2, 1], [-2, 1]], 'tails': [[-7, 0], [-6, 0], [-6, 0], [-4, 0]], 'knuckles': [[3, -1], [1, -1]], 'amy': [[-1, -1], [0, -1], [2, -1]], 'shadow': [[1, 1], [0, 1]], 'metal': [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]], 'rouge': [[0, 0], [0, 0], [0, 0], [0, 0]], 'cream': [[1, 0], [1, 0], [0, 0], [0, 0], [1, 0], [1, 0], [0, 0]], 'espio': [[0, 0], [0, 0], [0, 0], [0, 0]]};
 // each character's idle frames shifted sideways (sheet pixels, before flipping) so the legs stay planted: the loop no longer slides left and right
+// Tails' crouch loop (row 9: frames 2-12 wag his tails): each frame shifted [x, y] (sheet pixels, before flipping) so his head and body hold still
+const CROUCH_SHIFT = { tails: [[0, 0], [0, 0], [0, 0], [1, 0], [2, 0], [-1, 0], [0, 0], [1, 0], [0, 0], [2, 0], [-1, 0], [-2, 1], [-2, 0]] };
 const IDLE_SHIFT = {"sonic":[0,1,0,-3,-2,-1,1,1],"darksonic":[0,0,1,1,2,0,0,0],"tails":[0,0,0,0,0,1,0,0],"knuckles":[-1,0,0,1,-1,0,1,1],"amy":[1,0,0,1,2,1,1,0,-1,0,0],"shadow":[0,0,0,-1,2,1],"metal":[0,-1,1,0,1,1],"rouge":[0,0,0,0,0,0,0,0],"cream":[0,0,1,0,1,1,1,0],"espio":[0,0,1,1,0,0]};
 const Sprites = {
   // swap: { from: '#f7d400', to: '#383136', keepNear: ['#f88808'] } = a second copy of the sheet with one colour replaced
@@ -15723,6 +15725,7 @@ const Sprites = {
     ctx.scale((f.facing || 1) * s.scale, s.scale);
     if (r.name === 'charge') { const cs = CHARGE_SHIFT[f.dark ? 'darksonic' : f.def.id], d = cs && cs[fi]; if (d) ctx.translate(d[0], d[1]); } // (charge frames lined up on the idle's feet)
     else if (r.name === 'idle') { const is = IDLE_SHIFT[f.dark ? 'darksonic' : f.def.id], d = is && is[fi]; if (d) ctx.translate(d, 0); } // (idle frames held steady)
+    else if (r.name === 'crouch') { const cs = CROUCH_SHIFT[f.dark ? 'darksonic' : f.def.id], d = cs && cs[fi]; if (d) ctx.translate(d[0], d[1]); } // (crouch loop held steady: no shaking)
     const nd = s.cfg.nudge && s.cfg.nudge[r.name]; if (nd && nd[fi]) ctx.translate(0, nd[fi]); // nudge: { '5H': [0, 0, -1] } = lift (-) or drop (+) single frames, in sheet pixels
     if (p.lift) ctx.translate(0, -p.lift); // lift: a move's own frames drawn higher (sheet pixels), e.g. Heart Breaker's backflip
     // borrowed jump frames spin through a flip like the skeleton does
@@ -17132,7 +17135,7 @@ const RUSHERS = new Set(['sonic', 'shadow', 'espio']);
 
 class AI {
   constructor(team, level) {
-    this.team = team; this.level = level; this.p = AI_LEVELS[clamp(level, 0, 2)];
+    this.team = team; this.level = clamp(Math.round(level), 0, 2); this.p = aiParams(level); /* (level can be in between in Arcade; this.level stays a whole one for the things that look it up) */
     this.hist = []; this.route = null; this.ri = 0; this.dir = null; this.dirT = 0;
     this.press = []; this.wait = randi(10, 30); this.blockT = 0; this.hold = {}; this.last = {};
   }
@@ -18749,7 +18752,16 @@ function arcadeStages(total) {
   const order = [first, ...rest]; while (order.length < total) order.push(rest.length ? rest[order.length % rest.length] : first); // (only if there were ever fewer stages than battles)
   return order.slice(0, total);
 }
-function arcadeLevel(round, base) { return clamp(base + (round >= 2 ? 1 : 0) + (round >= 4 ? 1 : 0), 0, 2); } // a step up at fights 3 and 5
+function arcadeLevel(round, base) { return clamp(base + Math.max(0, round - 1) * 0.15, 0, 2); } // a gentle climb from fight 3 on (Normal start: 1, 1, 1.15, 1.3, 1.45, 1.6), not a jump straight to Hard
+// AI settings for an in-between level (Arcade's climb): each number blended between the two levels either side
+function aiParams(level) {
+  const lv = clamp(level, 0, 2), a = AI_LEVELS[Math.floor(lv)], b = AI_LEVELS[Math.ceil(lv)], t = lv - Math.floor(lv);
+  if (!t) return a;
+  const out = {}; // (react is a frame count, so it stays a whole number)
+  for (const k in a) out[k] = typeof a[k] === 'number' ? a[k] + (b[k] - a[k]) * t : Array.isArray(a[k]) ? a[k].map((v, i) => Math.round(v + (b[k][i] - v) * t)) : a[k];
+  out.react = Math.round(out.react);
+  return out;
+}
 function makeBattleCfg(mode, t0, t1, stage, diff) {
   const two = mode === 'vs';
   const pads = Pads.list.map((g) => g.index);
@@ -18845,7 +18857,7 @@ class VsScene {
       if (rv.song) V3.label(ctx, '♪ ' + rv.song.toUpperCase(), 640, y + 56, 12, V3.gold, 3, 'center');
       ctx.restore();
     }
-    const lv = c.ctrls[1].kind === 'ai' ? `CPU LEVEL · ${AI_LEVELS[c.ctrls[1].level].name}` : c.ctrls[1].kind === 'dummy' ? 'TRAINING' : '';
+    const lv = c.ctrls[1].kind === 'ai' ? `CPU LEVEL · ${AI_LEVELS[clamp(Math.round(c.ctrls[1].level), 0, 2)].name}` : c.ctrls[1].kind === 'dummy' ? 'TRAINING' : '';
     if (lv) V3.label(ctx, lv.toUpperCase(), 640, 708, 11, 'rgba(220,230,245,0.75)', 4, 'center');
     ctx.restore();
     if (t < 8) { ctx.fillStyle = `rgba(255,255,255,${0.7 * (1 - t / 8)})`; ctx.fillRect(0, 0, W, H); }
@@ -19726,7 +19738,7 @@ const MUSEUM_BIO = {
   espio: { full: 'Espio the Chameleon', species: 'Chameleon', age: '16', debut: "Knuckles' Chaotix (1995)", ability: 'Ninjutsu and camouflage',
     bio: 'The ninja of the Chaotix Detective Agency. Calm, disciplined and fiercely loyal, Espio trains constantly in the ninja arts: he turns invisible, throws shuriken with pinpoint aim, and clings to walls before striking from where you least expect.' },
   cream: { full: 'Cream the Rabbit', species: 'Rabbit', age: '6', debut: 'Sonic Advance 2 (2002)', ability: 'Flight, with Cheese the Chao',
-    bio: 'A polite, kind-hearted little rabbit who never forgets her manners, even mid-fight. She flies by flapping her huge ears, and her best friend Cheese the Chao does most of the fighting for her. In Sonic Heroes she joined Amy and Big as Team Rose to find Cheese\'s missing brother, Chocola.' },
+    bio: 'A polite, kind-hearted little girl who never forgets her manners, even mid-fight. She flies by flapping her huge ears, and her best friend Cheese the Chao does most of the fighting for her. In Sonic Heroes she joined Amy and Big as Team Rose to find Cheese\'s missing brother, Chocola.' },
   metal: { full: 'Metal Sonic', species: 'Robot', age: 'N/A', debut: 'Sonic CD (1993)', ability: 'Jet-powered flight',
     bio: 'Dr. Eggman\'s robot double of Sonic, built to match him in every way and then surpass him. Cold and relentless, Metal Sonic is driven by one goal: to prove he is the one true Sonic.' },
   rouge: { full: 'Rouge the Bat', species: 'Bat', age: '18', debut: 'Sonic Adventure 2 (2001)', ability: 'Flight and treasure hunting',
