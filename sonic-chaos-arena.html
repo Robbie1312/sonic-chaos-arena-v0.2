@@ -3586,7 +3586,7 @@ class Fighter {
     const t = this.team, air = this.air, fwd = this.fwdKey();
     const lvl = m.super || 0;
     // supers
-    if (lvl < 3 && pad.pressed('SU', 8)) {
+    if (lvl < 3 && !m.noSuperCancel && pad.pressed('SU', 8)) { // (noSuperCancel: a move that has to finish completely before a super)
       if (pad.dir('SU').down && !air && t.meter >= 300 && this.hasMove('super3')) { pad.use('SU'); return this.startSuper(3, air); }
       const id = air ? 'jsuper1' : 'super1';
       if (!lvl && this.hasMove(id) && t.meter >= 100) { pad.use('SU'); return this.startSuper(1, air); }
@@ -7395,7 +7395,7 @@ const VOLTA = makeChar({
     // Light Speed Attack (Sonic Adventure; Robbie's sprites): he revs in place like a Spin Dash while curved ribbons of blue light
     // sweep round him and bright orbs flash in and out; "READY..." and he uncurls into his ready pose, glowing light blue (he can be
     // hit out of all of it); then "GO!" and he homes in on them at the speed of light, up to about two dashes away
-    sp1: { special: true, startup: LS.GO, active: LS.RUN + 6, recovery: 18, dmg: 34, stun: 40, bstun: 16, kb: [0.5, 0], airKb: [0.5, -1], level: 2, hitstop: 8, hit: { x: -30, y: -120, w: 130, h: 120 },
+    sp1: { special: true, noSuperCancel: true /* Robbie: no Level 1 / 3 until it's completely over, recovery included */, startup: LS.GO, active: LS.RUN + 6, recovery: 18, dmg: 34, stun: 40, bstun: 16, kb: [0.5, 0], airKb: [0.5, -1], level: 2, hitstop: 8, hit: { x: -30, y: -120, w: 130, h: 120 },
       anim: ['tuck', 'tuck'], noPush: true, noWhiff: true, friction: 1, spark: 'hit', impact: true, grav: 0,
       projInv: [LS.GO, LS.GO + LS.RUN + 6], /* the dash (both versions) and the combo go straight through projectiles */
       projBreak(f) { return !f.lsWeak && !f.lsCombo && f.moveT >= LS.GO && f.moveT <= LS.GO + LS.RUN; }, /* the full one shatters the small ones it runs through */
