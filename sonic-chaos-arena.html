@@ -30,6 +30,7 @@ html { height: 100%; box-sizing: border-box; background: var(--ink); }
 body { height: 100%; margin: 0; background: radial-gradient(ellipse at 50% 30%, var(--plum), var(--ink) 70%); color: var(--paper); font-family: var(--font-ui); overflow: hidden; }
 #wrap { position: relative; height: 100%; box-sizing: border-box; padding-inline: 16px; padding-block: 8px; display: flex; align-items: center; justify-content: center; }
 #game { display: block; touch-action: none; outline: none; border-radius: 6px; background: var(--ink); box-shadow: 0 0 0 1px rgba(255, 246, 232, 0.08), 0 24px 70px rgba(0, 0, 0, 0.55); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.perf #game { border-radius: 0; box-shadow: none; }
 #game:focus-visible { box-shadow: 0 0 0 1px rgba(255, 210, 63, 0.45), 0 24px 70px rgba(0, 0, 0, 0.55); }
 #rotate { display: none; }
 @media (orientation: portrait) and (max-width: 760px) {
@@ -932,7 +933,16 @@ let MUSIC_DUCK = 1; // music level multiplier set from the battle (Level 5's spa
 // its sounds lightly (no pile of players set off by the first tap; clips decoded as they're wanted) and keeps only the colour
 // copies of the sprite sheets that are in use. It's the same game otherwise. To try it on a computer add ?lite to the address;
 // ?nolite turns it off on a phone.
-const IOS_LITE = (() => { try { const q = location.search || ''; if (/[?&]nolite\b/.test(q)) return false; if (/[?&]lite\b/.test(q)) return true; return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); } catch (e) { return false; } })();
+const IOS_LITE = (() => { try { const q = location.search || ''; if (/[?&]nolite\b/.test(q)) return false; if (/[?&]lite\b/.test(q)) return true; return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || /Android/i.test(navigator.userAgent); } catch (e) { return false; } })(); // (Android phones and tablets too: the same light start, Dec 2026)
+// ===================== ANDROID SPEED MODE =====================
+// Android phones are, on the whole, a good deal slower than iPhones, and the lag there was the drawing, not the fighting: the HUD
+// alone (bars, portraits, timer, meters: glows, gradients and outlined text) was most of every frame. On Android the HUD and the
+// touch buttons are painted onto their own layers only when something on them changes (and at most 30 times a second), and the
+// layers are stamped onto the picture; the picture is drawn at the game's own 1280x720 at most, stepping down (960, then 720
+// wide) only if a phone still can't keep up in a fight; and the page drops the rounded, shadowed frame round the screen.
+// The battle itself is untouched: same game, same speed. ?perf tries it on a computer; ?noperf turns it off on Android.
+const PERF = (() => { try { const q = location.search || ''; if (/[?&]noperf\b/.test(q)) return false; if (/[?&]perf\b/.test(q)) return true; return /Android/i.test(navigator.userAgent); } catch (e) { return false; } })();
+const PERF_W = [1280, 960, 720];
 const Audio = (() => {
   let ac = null, master, sfxBus, musBus, comp, noiseBuf, echoIn;
   const last = {};
@@ -1962,8 +1972,8 @@ const TouchCtl = {
     return false;
   },
   tick() { for (const [, t] of Pointer.touches) t.t++; },
-  draw(ctx) {
-    ctx.save();
+  draw(ctx) { ctx.save(); this.drawStick(ctx); this.drawButtons(ctx); ctx.restore(); },
+  drawStick(ctx) {
     // dark translucent discs with white rims read on both bright and dark stages
     if (this.stick) {
       ctx.globalAlpha = 0.4; ctx.fillStyle = '#0c1238'; ctx.beginPath(); ctx.arc(this.stick.bx, this.stick.by, 78, 0, TAU); ctx.fill();
@@ -1974,6 +1984,8 @@ const TouchCtl = {
       ctx.globalAlpha = 0.5; ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
       ctx.globalAlpha = 0.8; text(ctx, 'MOVE', 240, 546, { font: fU(16, 700), align: 'center', fill: '#fff', stroke: '#0c1238', lw: 4 });
     }
+  },
+  drawButtons(ctx) {
     for (const b of this.buttons) {
       const on = this.active[b.k];
       ctx.globalAlpha = on ? 0.85 : 0.45;
@@ -1987,7 +1999,6 @@ const TouchCtl = {
     ctx.beginPath(); ctx.arc(this.pause.x, this.pause.y, this.pause.r, 0, TAU); ctx.fillStyle = 'rgba(20,12,40,0.7)'; ctx.fill();
     ctx.strokeStyle = '#fff6e8'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#fff6e8'; ctx.fillRect(this.pause.x - 7, this.pause.y - 8, 5, 16); ctx.fillRect(this.pause.x + 2, this.pause.y - 8, 5, 16);
-    ctx.restore();
   },
 };
 
@@ -16661,6 +16672,74 @@ const HudSide = {
   id: null, m: new Map(),
   of(b, key) { if (this.id !== b.bid) { this.id = b.bid; this.m.clear(); } let s = this.m.get(key); if (!s) this.m.set(key, (s = {})); return s; },
 };
+// ---- Android speed mode: the HUD's bars / timer / meters and the touch buttons, kept on layers (see ANDROID SPEED MODE) ----
+const PerfLayer = {
+  mk(o, ctx) { const c = ctx.canvas; if (!o.cv || o.cv.width !== c.width || o.cv.height !== c.height) { o.cv = mkCanvas(c.width, c.height); o.g = o.cv.getContext('2d'); o.g._layer = true; o.fresh = true; } return o.g; },
+  // a band of the layer (game coordinates), wiped and ready to paint: returns its context, clipped to the band
+  open(o, x0, y0, x1, y1) { const g = o.g, S = o.cv.width / W; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; const r = this.px(o, x0, y0, x1, y1); g.clearRect(r[0], r[1], r[2], r[3]); g.save(); g.beginPath(); g.rect(r[0], r[1], r[2], r[3]); g.clip(); g.setTransform(S, 0, 0, S, 0, 0); return g; },
+  close(o) { o.g.restore(); },
+  px(o, x0, y0, x1, y1) { const S = o.cv.width / W, a = Math.max(0, Math.floor(x0 * S)), b = Math.max(0, Math.floor(y0 * S)); return [a, b, Math.min(o.cv.width, Math.ceil(x1 * S)) - a, Math.min(o.cv.height, Math.ceil(y1 * S)) - b]; },
+  stamp(ctx, o, x0, y0, x1, y1) { const r = this.px(o, x0, y0, x1, y1); if (r[2] <= 0 || r[3] <= 0) return; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o.cv, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]); ctx.restore(); },
+};
+const HudLayer = {
+  o: {}, bid: null, topF: -99, topSig: null, botF: -99,
+  // everything the top of the HUD shows, as one string: it's only repainted when this changes
+  sig(b) {
+    const f = b.frame;
+    let s = (b.timer < 0 ? 'i' : Math.ceil(b.timer / 60)) + (b.timer >= 0 && b.timer < 600 ? (f % 30 < 15 ? 'F' : 'f') : '') + '|' + assistLabels().join(',');
+    for (const t of b.teams) {
+      const p = t.point, hp = HudSide.of(b, 'f' + p.uid), sup = superPortrait(p, b), show = p.hpShow === undefined ? p.hp : p.hpShow;
+      const moving = hp.portSup !== sup || (hp.portFlash !== undefined && f - hp.portFlash < 16); // the portrait's white flash: every frame of it
+      s += '|' + p.uid + ':' + (sup ? 1 : 0) + (p.dark ? 1 : 0) + ':' + Palettes.of(p) + ':' + (ecol(p) || '') + ':' + Math.round(p.hp) + ':' + Math.round(show) + ':' + Math.round(p.recov || 0) + ':' + t.ctrl.kind + (t.ctrl.keys || '')
+        + (moving ? ':a' + f : '') + (p.hp > 0 && show - p.hp > 1 ? ':h' + (f % 6 < 3 ? 1 : 0) : '');
+      for (let i = 0; i < t.members.length; i++) {
+        const m = t.members[i]; if (m === p) continue; const cd = t.assistCD[i];
+        s += ',' + (m.ko ? 'k' : Math.round(m.hp) + '/' + Math.round(m.recov || 0)) + '/' + (!m.ko && cd > 0 && cd < 99999 ? Math.ceil(Math.min(1, cd / 420) * 30) : 0) + '/' + Palettes.of(m) + '/' + (ecol(m) || '');
+      }
+    }
+    return s;
+  },
+  draw(ctx, b) {
+    const o = this.o, f = b.frame; PerfLayer.mk(o, ctx);
+    if (o.fresh || this.bid !== b.bid) { o.fresh = false; this.bid = b.bid; this.topF = this.botF = -99; this.topSig = null; }
+    // top: the two sides and the timer. Repainted when what they show has changed (no more than every other frame), and every half second regardless (a portrait that has only just loaded)
+    const sig = this.sig(b), dt = f - this.topF;
+    if (dt < 0 || dt >= 30 || (sig !== this.topSig && dt >= 2)) {
+      const g = PerfLayer.open(o, 0, 0, W, 150);
+      try { for (const t of b.teams) HUD.side(g, b, t); HUD.timer(g, b); } finally { PerfLayer.close(o); }
+      this.topSig = sig; this.topF = f;
+    }
+    // bottom: the meters (always on the move: the shine on the bar that's filling), every other frame
+    const db = f - this.botF;
+    if (db < 0 || db >= 2) {
+      const g = PerfLayer.open(o, 0, 590, W, H);
+      try { for (const t of b.teams) HUD.meter(g, b, t); } finally { PerfLayer.close(o); }
+      this.botF = f;
+    }
+    for (const t of b.teams) this.glow(ctx, b, t);
+    PerfLayer.stamp(ctx, o, 0, 0, W, 150); PerfLayer.stamp(ctx, o, 0, 590, W, H);
+  },
+  // three bars or more: the gold glow behind the level hex is light added to the stage, so it's drawn straight onto the picture (under the layer), not onto the layer
+  glow(ctx, b, t) {
+    if (Math.floor(t.meter / 100) < 3) return;
+    const f = b.frame, hs = HudSide.of(b, 't' + t.idx), flash = hs.mFlash !== undefined ? f - hs.mFlash : 99, pulse = flash < 14 ? 1 + 0.12 * Math.sin(flash / 14 * Math.PI) : 1;
+    ctx.save(); ctx.translate(HUD._mx(t.idx === 0, 54), 676); ctx.scale(pulse, pulse); ctx.globalCompositeOperation = 'lighter'; glow(ctx, 0, 0, 70, '#ffd23f', 0.3 + 0.15 * Math.sin(f * 0.15)); ctx.restore();
+  },
+};
+const TouchLayer = {
+  o: {}, key: null,
+  draw(ctx) {
+    const o = this.o, T = TouchCtl; PerfLayer.mk(o, ctx);
+    let key = T.stick ? 's' : 'n'; for (const b of T.buttons) if (T.active[b.k]) key += b.k + ',';
+    if (o.fresh || key !== this.key) {
+      o.fresh = false; this.key = key;
+      const g = PerfLayer.open(o, 0, 0, W, H);
+      try { g.save(); if (!T.stick) T.drawStick(g); T.drawButtons(g); g.restore(); } finally { PerfLayer.close(o); }
+    }
+    PerfLayer.stamp(ctx, o, 836, 338, 1258, 660); PerfLayer.stamp(ctx, o, 610, 76, 670, 136); // the buttons; pause
+    if (T.stick) { ctx.save(); T.drawStick(ctx); ctx.restore(); } else PerfLayer.stamp(ctx, o, 150, 450, 330, 630); // the stick: live while it's held, else its resting disc
+  },
+};
 const HUD = {
   // the HUD as it's normally drawn, unless CYBER CYCLONE has just shattered it (bars, timer and meters fly apart as shards, then reform; messages stay readable)
   drawLive(ctx, b) {
@@ -16703,9 +16782,12 @@ const HUD = {
   },
   draw(ctx, b) {
     if (b.cine) { if (!finOn(b.cine)) for (const t of b.teams) this.combo(ctx, b, t); if (b.cutin && b.cutin.level === 5) this.cutin(ctx, b, b.cutin); return; } // a Level 5 cut-in plays during the Level 3's cinematic
+    if (PERF && ctx === Game.ctx) { HudLayer.draw(ctx, b); for (const t of b.teams) this.combo(ctx, b, t); } // Android speed mode: bars, timer and meters come off their layer
+    else {
     for (const t of b.teams) this.side(ctx, b, t);
     this.timer(ctx, b);
     for (const t of b.teams) { this.meter(ctx, b, t); this.combo(ctx, b, t); }
+    }
     if (b.cutin) this.cutin(ctx, b, b.cutin);
     this.messages(ctx, b);
     if (b.cfg.training) this.training(ctx, b);
@@ -16929,7 +17011,7 @@ const HUD = {
     const rx = X(54), ry = 676, R = 40, pulse = flash < 14 ? 1 + 0.12 * Math.sin(flash / 14 * Math.PI) : 1;
     const hex = (r) => { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; const px = Math.cos(a) * r, py = Math.sin(a) * r; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); };
     ctx.save(); ctx.translate(rx, ry); ctx.scale(pulse, pulse);
-    if (bars >= 3) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, 0, 0, 70, '#ffd23f', 0.3 + 0.15 * Math.sin(f * 0.15)); ctx.globalCompositeOperation = 'source-over'; }
+    if (bars >= 3 && !ctx._layer) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, 0, 0, 70, '#ffd23f', 0.3 + 0.15 * Math.sin(f * 0.15)); ctx.globalCompositeOperation = 'source-over'; } // (on the Android HUD layer the glow is drawn by HudLayer.glow instead)
     hex(R); ctx.fillStyle = '#030a24'; ctx.fill();
     ctx.save(); ctx.shadowColor = bars ? '#ffd23f' : t.color; ctx.shadowBlur = bars >= 3 ? 18 : 8; hex(R - 3); ctx.lineWidth = 3; ctx.strokeStyle = bars ? '#ffd23f' : '#3a5294'; ctx.stroke(); ctx.restore();
     hex(R - 8); g = ctx.createRadialGradient(0, -12, 3, 0, 0, R); g.addColorStop(0, '#13204e'); g.addColorStop(1, '#040a22'); ctx.fillStyle = g; ctx.fill();
@@ -19115,7 +19197,7 @@ class BattleScene {
     if (b.vic || b.finaleKO) {} // victory sequence and results: no HUD (nor after THE FINALE)
     else if (lb > 0.01) { ctx.save(); ctx.globalAlpha = 1 - lb; HUD.drawLive(ctx, b); ctx.restore(); } else HUD.drawLive(ctx, b);
     HUD.letterbox(ctx, b); HUD.qte(ctx, b); HUD.aclash(ctx, b); HUD.rivalCaption(ctx, b); HUD.koFade(ctx, b);
-    if (TouchCtl.enabled() && !this.paused && !b.result) TouchCtl.draw(ctx);
+    if (TouchCtl.enabled() && !this.paused && !b.result) { if (PERF && ctx === Game.ctx) TouchLayer.draw(ctx); else TouchCtl.draw(ctx); }
     if (!TouchCtl.enabled() && !this.paused && !b.result) {
       const pb = { x: W / 2 - 22, y: 92, w: 44, h: 22 };
       UI.reg(pb.x, pb.y, pb.w, pb.h, () => { if (this.cfg.online) { this.ask = { sel: 0 }; return; } this.paused = true; this.psel = 0; sfx('confirm'); });
@@ -22690,6 +22772,7 @@ const Game = {
   init() {
     this.canvas = document.getElementById('game');
     this.ctx = this.canvas.getContext('2d');
+    if (PERF) { try { document.documentElement.classList.add('perf'); } catch (e) {} }
     bindPointer(this.canvas);
     window.addEventListener('resize', () => this.resize());
     this.resize();
@@ -22706,7 +22789,7 @@ const Game = {
     const dpr = Math.min(this.dprCap || 2, window.devicePixelRatio || 1);
     this.canvas.style.width = Math.floor(w) + 'px'; this.canvas.style.height = Math.floor(h) + 'px';
     if (this.recSize) { this.canvas.width = this.recSize[0]; this.canvas.height = this.recSize[1]; } // recording: a fixed 1920x1080 picture, whatever the window size
-    else { this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); }
+    else { this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); if (PERF) { const mw = PERF_W[this.perfI || 0]; if (this.canvas.width > mw) { this.canvas.width = mw; this.canvas.height = Math.round(mw * 9 / 16); } } } // (Android speed mode: no bigger than the game's own 1280x720)
     this.S = this.canvas.width / W;
     canvasRect = this.canvas.getBoundingClientRect();
   },
@@ -22757,7 +22840,7 @@ const DBG = typeof location !== 'undefined' && /[?&]debug\b/.test(location.searc
       const a = (() => { try { return Audio.dbg(); } catch (e) { return { state: 'err ' + e.message }; } })(), c = Game.canvas, sc = Game.scene;
       el.textContent = 'fps ' + (this.n * 1000 / this.t).toFixed(0) + '  worst ' + this.worst.toFixed(0) + 'ms  slow ' + this.slow + '  update ' + (this.up / this.n).toFixed(1) + 'ms  draw ' + (this.dr / this.n).toFixed(1) + 'ms\n'
         + 'canvas ' + (c ? c.width + 'x' + c.height : '?') + '  dpr ' + (window.devicePixelRatio || 1) + '  cap ' + (Game.dprCap || 2) + '  win ' + innerWidth + 'x' + innerHeight + '  ' + (sc ? sc.constructor.name : '?') + '\n'
-        + 'audio ' + a.state + ' ' + (a.rate || '') + (IOS_LITE ? '  iPhone mode' : '') + '  clips ' + (a.clips || '') + '\nmusic ' + (a.music || '') + '\n'
+        + 'audio ' + a.state + ' ' + (a.rate || '') + (IOS_LITE ? '  phone mode' : '') + (PERF ? '  speed mode ' + PERF_W[Game.perfI || 0] + (Game.perfLock ? ' locked' : '') : '') + '  clips ' + (a.clips || '') + '\nmusic ' + (a.music || '') + '\n'
         + 'errors ' + this.errs + (this.last ? '  ' + this.last : '') + '\n' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '').slice(0, 90);
       this.n = 0; this.t = 0; this.slow = 0; this.worst = 0; this.up = 0; this.dr = 0; },
     err(m) { this.errs++; this.last = String(m).slice(0, 110); } };
@@ -22765,13 +22848,31 @@ const DBG = typeof location !== 'undefined' && /[?&]debug\b/.test(location.searc
   window.addEventListener('unhandledrejection', (e) => D.err('promise: ' + (e.reason && e.reason.message || e.reason)));
   const add = () => document.body ? document.body.appendChild(el) : setTimeout(add, 50); add();
   return D; })() : null;
+// Android speed mode: judged in a fight only (menus don't matter). A few seconds averaging under about 48 fps and the picture drops
+// a size (1280 -> 960 -> 720 wide: sprite pixels stay whole at 960), and stays there. The one way back: a phone that was sitting at a
+// steady 30 fps before and is still at a steady 30 after (held there to save battery, not struggling) goes back to the sharper size for good
+function perfAdapt(dt) {
+  const G = Game, P = G._pf || (G._pf = { t: 0, sum: 0, n: 0, tri: null }); G._warm = (G._warm || 0) + dt;
+  if (G._warm < 8000 || !(G.scene instanceof BattleScene) || G.scene.paused || G.next || dt > 200) { P.t = 0; P.sum = 0; P.n = 0; return; }
+  P.t += dt; P.sum += dt; P.n++;
+  const i = G.perfI || 0;
+  if (P.tri) {
+    if (P.t >= 5000) { const ma = P.sum / P.n, mb = P.tri.mean; if (Math.abs(mb - 33.3) < 2 && Math.abs(ma - 33.3) < 2) { G.perfI = P.tri.from; G.perfLock = true; G.resize(); } P.tri = null; P.t = 0; P.sum = 0; P.n = 0; }
+    return;
+  }
+  if (P.t >= (i ? 4000 : 3000)) {
+    const mean = P.sum / P.n; P.t = 0; P.sum = 0; P.n = 0;
+    if (!G.perfLock && i < PERF_W.length - 1 && mean > (i ? 24 : 21) && G.canvas.width > PERF_W[i + 1]) { P.tri = { from: i, mean }; G.perfI = i + 1; G.resize(); }
+  }
+}
 function frame(now) {
   if (Recorder.fp) { try { Recorder.tick(); } catch (e) { Recorder.fail(e); } requestAnimationFrame(frame); return; }
   let dt = now - _last; _last = now;
   if (dt > 250) dt = 250;
   // adaptive resolution: if this device can't hold ~60 fps at high DPI, render at 1x
   _avg = _avg * 0.95 + dt * 0.05;
-  if ((Game._warm = (Game._warm || 0) + dt) < 8000) _slowT = 0; // (the first few seconds are the page loading: not a fair test of the device)
+  if (PERF) perfAdapt(dt);
+  else if ((Game._warm = (Game._warm || 0) + dt) < 8000) _slowT = 0; // (the first few seconds are the page loading: not a fair test of the device)
   else if (Game._dprTry) { const T = Game._dprTry; T.t += dt; if (T.t > 2500) { Game._dprTry = null; if (_avg > T.avg * 0.8) { Game.dprCap = T.from; Game.dprLock = true; Game.resize(); } } } // lowering it made no real difference (a phone holding 30 fps to save battery, say): back to sharp, and leave it there
   else if (!Game.dprLock && _avg > 23 && (window.devicePixelRatio || 1) > 1 && (Game.dprCap || 2) > 1) { _slowT += dt; if (_slowT > 3000) { const from = Game.dprCap || 2; Game._dprTry = { from, avg: _avg, t: 0 }; Game.dprCap = from > 1.5 ? 1.5 : 1; Game.resize(); _slowT = 0; } } else _slowT = 0; // (after 3 s of it: 2x -> 1.5x -> 1x, each step kept only if it helped)
   DBG && DBG.tick(dt);
