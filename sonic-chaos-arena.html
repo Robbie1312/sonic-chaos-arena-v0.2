@@ -13746,7 +13746,7 @@ const CREAM = makeChar({
     '5L4': { startup: 8, active: 22, recovery: 18, hits: 4, every: 6, dmg: 20, kb: [1.5, 0], airKb: [1.5, -4], anim: ['blastWind', 'point'], hit: { x: 50, y: -164, w: 90, h: 90 }, // Chao Tornado: Cheese spins into them
       lastHit: { kb: [8, -11], airKb: [8, -11], level: 3, hitstop: 12, dmg: 34 } },
     '2L': { anim: ['crouch', 'point', 'crouch'], hit: { x: 48, y: -84, w: 72, h: 60 } },
-    '5M': { startup: 9, active: 5, anim: ['blastWind', 'point'], hit: { x: 74, y: -146, w: 84, h: 76 } }, // Chao Dash: a long-reaching ram
+    '5M': { startup: 9, active: 5, anim: ['blastWind', 'point'], hit: { x: 10, y: -146, w: 148, h: 76 } }, // Chao Dash: a long-reaching ram (the box starts at her so it also hits point-blank; same far reach)
     '2M': { startup: 9, anim: ['crouch', 'point', 'crouch'], hit: { x: 66, y: -70, w: 86, h: 56 } },
     '5H': { startup: 13, active: 10, dmg: 70, anim: ['blastWind', 'point'], hit: { x: 20, y: -190, w: 210, h: 120 }, // Cheese ram: the hitbox travels out with him, so it hits up close as well as at range
       boxAt: (f, t) => { const m = f.move; if (t <= m.startup || t > m.startup + m.active) return null; const u = (t - m.startup) / m.active; return { x: lerp(14, 136, u), y: -194, w: 96, h: 124 }; } },
@@ -20432,7 +20432,7 @@ class MuseumCharsScene {
       ctx.save(); ctx.font = fD(62, 900); const fw = ctx.measureText(full).width, k = Math.min(1, 500 / fw); ctx.restore();
       const g = ctx.createLinearGradient(0, 150, 0, 210); g.addColorStop(0, '#fff3a0'); g.addColorStop(0.5, '#ffd23f'); g.addColorStop(1, '#f39a1c');
       ctx.save(); ctx.translate(x, 206); ctx.scale(k, 1); text(ctx, full, 0, 0, { font: fD(62, 900), fill: g, stroke: '#1a0c00', lw: 8 }); ctx.restore();
-      const info = [bio.species, bio.age && bio.age !== 'N/A' ? 'Age ' + bio.age : null, bio.ability].filter(Boolean).join('  ·  ');
+      const info = [bio.age && bio.age !== 'N/A' ? 'Age ' + bio.age : null, bio.ability].filter(Boolean).join('  ·  ');
       let isz = 11; ctx.save(); ctx.font = V3.fM(isz); try { ctx.letterSpacing = '3px'; } catch (er) {} while (isz > 8 && ctx.measureText(info.toUpperCase()).width > 540) ctx.font = V3.fM(--isz); ctx.restore();
       V3.label(ctx, info.toUpperCase(), x + 4, 238, isz, lt, 3);
       if (bio.bio) wrapText(ctx, bio.bio, x, 286, 500, 31, { font: fU(22, 700), fill: '#f4f7ff', stroke: '#000', lw: 4 });
