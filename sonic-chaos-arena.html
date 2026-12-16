@@ -882,7 +882,7 @@ function star(ctx, x, y, r1, r2, n, rot) {
 const _glow = {};
 function glowSprite(color) {
   let c = _glow[color]; if (c) return c;
-  c = mkCanvas(128, 128);
+  c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   gr.addColorStop(0, rgba(color, 1)); gr.addColorStop(0.25, rgba(color, 0.55)); gr.addColorStop(1, rgba(color, 0));
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
@@ -6275,7 +6275,7 @@ class Battle {
     const B = this.bloom, a = [1, 0.62, 0.34, 0.16][Math.min(3, B.k)], cv = ctx.canvas;
     // the bright parts of the frame bleed: a blurred copy (scaled down twice, then back up) added on top
     const w1 = Math.max(1, cv.width >> 2), h1 = Math.max(1, cv.height >> 2), w2 = Math.max(1, w1 >> 2), h2 = Math.max(1, h1 >> 2);
-    if (!this._bl1 || this._bl1.width !== w1 || this._bl1.height !== h1) { this._bl1 = mkCanvas(w1, h1, true); this._bl2 = mkCanvas(w2, h2, true); }
+    if (!this._bl1 || this._bl1.width !== w1 || this._bl1.height !== h1) { this._bl1 = mkCanvas(w1, h1); this._bl2 = mkCanvas(w2, h2); }
     const g1 = this._bl1.getContext('2d'), g2 = this._bl2.getContext('2d');
     g1.globalCompositeOperation = 'copy'; g1.imageSmoothingEnabled = true; g1.drawImage(cv, 0, 0, w1, h1);
     g2.globalCompositeOperation = 'copy'; g2.imageSmoothingEnabled = true; g2.drawImage(this._bl1, 0, 0, w2, h2);
@@ -6402,7 +6402,7 @@ class Battle {
   impact(n = 3) { if (this.frame - (this._impactAt ?? -99) < 18) return; this._impactAt = this.frame; this.impactF = this.impactN = n * IMPACT_HOLD; }
   drawImpact(ctx) {
     const cv = ctx.canvas, i = Math.floor((this.impactN - this.impactF) / IMPACT_HOLD); // each black-and-white flip holds for IMPACT_HOLD frames (counted down in updInner: drawing never changes the battle)
-    if (!this._impCv || this._impCv.width !== cv.width || this._impCv.height !== cv.height) this._impCv = mkCanvas(cv.width, cv.height, true);
+    if (!this._impCv || this._impCv.width !== cv.width || this._impCv.height !== cv.height) this._impCv = mkCanvas(cv.width, cv.height);
     const t = this._impCv, g = t.getContext('2d');
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     if ('filter' in g) {
@@ -6435,7 +6435,7 @@ class Battle {
   // with glowing edges, and the sprite glitching sideways in slices. Drawn on its own canvas so the patches stay on him
   drawCorrupt(ctx, f) {
     const C = f.corrupt, u = (this.frame - C.at) / C.dur, cv = ctx.canvas;
-    if (!this._crCv || this._crCv.width !== cv.width || this._crCv.height !== cv.height) this._crCv = mkCanvas(cv.width, cv.height, true);
+    if (!this._crCv || this._crCv.width !== cv.width || this._crCv.height !== cv.height) this._crCv = mkCanvas(cv.width, cv.height);
     const o = this._crCv, g = o.getContext('2d'), m = ctx.getTransform();
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, o.width, o.height); g.setTransform(m); g.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     this._inCorrupt = true; try { this.drawFighter(g, f); } finally { this._inCorrupt = false; }
@@ -7657,9 +7657,9 @@ const LightSpeedArt = {
     if (!tint) {
       ctx.drawImage(im, i * F, 0, F, F, -32, -60, F, F);
       const gk = f.lsGlow || 0;
-      if (gk > 0) { if (!this.scratch) this.scratch = mkCanvas(F, F, true); const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, F, F); g.drawImage(im, i * F, 0, F, F, 0, 0, F, F); g.globalCompositeOperation = 'source-atop'; g.fillStyle = LS.FORM; g.fillRect(0, 0, F, F); ctx.globalAlpha = 0.62 * gk; ctx.drawImage(this.scratch, -32, -60); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * gk; ctx.drawImage(this.scratch, -32, -60); } // charged: he's a light-blue form all over (Sonic Adventure)
+      if (gk > 0) { if (!this.scratch) this.scratch = mkCanvas(F, F); const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, F, F); g.drawImage(im, i * F, 0, F, F, 0, 0, F, F); g.globalCompositeOperation = 'source-atop'; g.fillStyle = LS.FORM; g.fillRect(0, 0, F, F); ctx.globalAlpha = 0.62 * gk; ctx.drawImage(this.scratch, -32, -60); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * gk; ctx.drawImage(this.scratch, -32, -60); } // charged: he's a light-blue form all over (Sonic Adventure)
     }
-    else { if (!this.scratch) this.scratch = mkCanvas(F, F, true); const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, F, F); g.drawImage(im, i * F, 0, F, F, 0, 0, F, F); g.globalCompositeOperation = 'source-atop'; g.fillStyle = tint.gold ? '#ffc21f' : tint; g.fillRect(0, 0, F, F); ctx.drawImage(this.scratch, -32, -60); }
+    else { if (!this.scratch) this.scratch = mkCanvas(F, F); const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, F, F); g.drawImage(im, i * F, 0, F, F, 0, 0, F, F); g.globalCompositeOperation = 'source-atop'; g.fillStyle = tint.gold ? '#ffc21f' : tint; g.fillRect(0, 0, F, F); ctx.drawImage(this.scratch, -32, -60); }
     ctx.restore(); return true;
   },
 };
@@ -8151,7 +8151,7 @@ function drawCyberOver(ctx, S, c) {
   }
   const needCv = (c.glitch && t - c.glitch.t0 < c.glitch.dur) || (c.wave && t >= c.wave.t0 && t - c.wave.t0 < 60);
   if (needCv) {
-    const cv = ctx.canvas; if (!L5_CV || L5_CV.width !== cv.width || L5_CV.height !== cv.height) L5_CV = mkCanvas(cv.width, cv.height, true);
+    const cv = ctx.canvas; if (!L5_CV || L5_CV.width !== cv.width || L5_CV.height !== cv.height) L5_CV = mkCanvas(cv.width, cv.height);
     const sc = L5_CV.getContext('2d'); sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalCompositeOperation = 'copy'; sc.drawImage(cv, 0, 0); sc.globalCompositeOperation = 'source-over';
     const cw = cv.width, chh = cv.height, k = cw / W;
     if (c.glitch && t - c.glitch.t0 < c.glitch.dur) { // the glitch: torn scanlines, colour split, blocks of corrupted pixels
@@ -8265,7 +8265,7 @@ function drawVoltaSpace(ctx, S, c) {
   const ark = STAGES.find((s) => s.id === 'harbor');
   try {
     const ds = HudSide.of(c.b, 'l5space'); // (drawing's own memory, kept out of the battle)
-    if (!ds.spaceCv) ds.spaceCv = mkCanvas(W, H, true);
+    if (!ds.spaceCv) ds.spaceCv = mkCanvas(W, H);
     if (ark && (ds.earthT == null || t - ds.earthT >= 6 || t < ds.earthT)) { ds.earthT = t; ark.init(); ark.drawBg(ds.spaceCv.getContext('2d'), { x: 0, y: 0, z: 1 }, { frame: t * 4 }); } // renders (and turns) its Earth
     if (ark && ark.earthCv) {
       const ek = c.earthK || 0, ec = ark.earthCv, sc = 10 * (1 + ek * 0.9), ex = W / 2 - cam.x * 0.02, ey = H + 330 - ec.height * 5 - ek * 40 + ec.height * sc / 2 - cam.y * 0.02; /* horizon stays low: only the curve flattens */ // it grows as he dives toward it
@@ -9498,7 +9498,7 @@ function ccDrawSky(ctx, c) {
     const a = clamp((alt - 0.25) / 0.5, 0, 1), cam = c.b.cam, ark = STAGES.find((st) => st.id === 'harbor');
     try {
       const ds = HudSide.of(c.b, 'l5space');
-      if (!ds.spaceCv) ds.spaceCv = mkCanvas(W, H, true);
+      if (!ds.spaceCv) ds.spaceCv = mkCanvas(W, H);
       if (ark && (ds.earthT == null || t - ds.earthT >= 6 || t < ds.earthT)) { ds.earthT = t; ark.init(); ark.drawBg(ds.spaceCv.getContext('2d'), { x: 0, y: 0, z: 1 }, { frame: t * 4 }); }
       if (ark && ark.earthCv) {
         const ec = ark.earthCv, sc = 10, ex = W / 2 - cam.x * 0.02, ey = H + 330 - ec.height * 5 + ec.height * sc / 2 + (1 - Ease.out(a)) * 260 - cam.y * 0.02;
@@ -10632,7 +10632,7 @@ const SuperShadowArt = {
     if (f.sprTilt) { const py = -F * 0.45; ctx.translate(0, py); ctx.rotate(f.sprTilt * D2R); ctx.translate(0, -py); }
     if (!tint) ctx.drawImage(im, sx, sy, F, F, -32, -60, F, F);
     else { // a flat colour over the sprite's shape (the glow and flashes)
-      if (!this.scratch) this.scratch = mkCanvas(F, F, true);
+      if (!this.scratch) this.scratch = mkCanvas(F, F);
       const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, F, F); g.drawImage(im, sx, sy, F, F, 0, 0, F, F);
       g.globalCompositeOperation = 'source-atop'; if (tint.gold) { g.globalAlpha = 0.55; g.fillStyle = '#ffc21f'; } else g.fillStyle = tint; g.fillRect(0, 0, F, F); g.globalAlpha = 1;
       ctx.drawImage(this.scratch, -32, -60);
@@ -11446,7 +11446,7 @@ function coDrawTear(ctx, c) {
     ctx.setTransform(S, 0, 0, S, 0, 0);
     // keep a copy of the frame: it's what shatters
     const ds = HudSide.of(b, 'coSnap' + cb.id), cv = ctx.canvas;
-    if (!ds.cv || ds.cv.width !== cv.width || ds.cv.height !== cv.height) ds.cv = mkCanvas(cv.width, cv.height, true);
+    if (!ds.cv || ds.cv.width !== cv.width || ds.cv.height !== cv.height) ds.cv = mkCanvas(cv.width, cv.height);
     const g = ds.cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(cv, 0, 0);
   }
   if (t >= CO.SHATTER && t < CO.SHATTER + 40 && cb.tear) {
@@ -12060,7 +12060,7 @@ const NeoMetalArt = {
     if (o.a != null) ctx.globalAlpha *= Math.max(0, Math.min(1, o.a));
     if (!o.flat) ctx.drawImage(im, sx, sy, w, h, -ax, -ay, w, h);
     else {
-      if (!this.scratch) this.scratch = mkCanvas(200, 200, true);
+      if (!this.scratch) this.scratch = mkCanvas(200, 200);
       const g = this.scratch.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, 200, 200); g.drawImage(im, sx, sy, w, h, 0, 0, w, h);
       g.globalCompositeOperation = 'source-atop'; g.fillStyle = o.flat; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
       ctx.drawImage(this.scratch, 0, 0, w, h, -ax, -ay, w, h);
@@ -15330,19 +15330,18 @@ const Palettes = {
       try {
         const W = base.width, H = base.height, cv = mkCanvas(W, H), g = cv.getContext('2d'); g.drawImage(base, 0, 0);
         const d = g.getImageData(0, 0, W, H); d.data.set(palRecolour(d.data, W, H, s.fw, s.fh, c.source, pal)); g.putImageData(d, 0, 0);
-        e.img = cv; e.ok = true; e.used = ++this.liteN; this.liteList.push({ list, i, e }); this.liteTrim();
+        e.img = cv; e.ok = true; if (IOS_LITE) { e.used = ++this.liteN; this.liteList.push({ list, i, e }); this.liteTrim(); }
       } catch (err) {
         if (file) { const im = new Image(); im.onload = () => { e.img = im; e.ok = true; }; im.onerror = () => console.warn('Skybreak: could not load ' + file); im.src = file; }
       }
     }
-    e.used = ++this.liteN;
+    if (IOS_LITE) e.used = ++this.liteN;
     return e.ok ? e.img : base;
   },
   // iPhone mode: every recoloured sheet is a full copy of the sprite sheet (about 25 MB) and a phone only lets a page keep so many,
   // so only the ones in use are kept (a 3v3's six, limiters-off and cinematic copies). Past that the one used longest ago is let
-  // go, and it's simply made again if it's wanted later. Computers do the same with twice the room (every colour of every fighter
-  // came to over 1 GB, and a computer that runs out resets its graphics mid-match)
-  liteN: 0, liteList: [], LITE_SHEETS: IOS_LITE ? 9 : 18,
+  // go, and it's simply made again if it's wanted later
+  liteN: 0, liteList: [], LITE_SHEETS: 9,
   liteTrim() {
     const L = this.liteList; if (L.length <= this.LITE_SHEETS) return;
     L.sort((a, b) => a.e.used - b.e.used);
@@ -15539,7 +15538,7 @@ const Sprites = {
           ps.fw = (pc.frame || [pi.width])[0]; ps.fh = (pc.frame || [0, pi.height])[1] || pi.height;
           // keyWhite: strips a white (or near-white) background and re-spaces frames when the strip isn't an exact multiple of the frame width
           if (pc.keyWhite) {
-            const n = pc.frames || Math.round(pi.width / ps.fw), cv = mkCanvas(ps.fw * n, ps.fh);
+            const n = pc.frames || Math.round(pi.width / ps.fw), cv = document.createElement('canvas'); cv.width = ps.fw * n; cv.height = ps.fh;
             const g = cv.getContext('2d');
             for (let i = 0; i < n; i++) g.drawImage(pi, Math.round(i * pi.width / n), 0, ps.fw, ps.fh, i * ps.fw, 0, ps.fw, ps.fh);
             try { const d = g.getImageData(0, 0, cv.width, cv.height), a = d.data; for (let i = 0; i < a.length; i += 4) if (a[i] > 235 && a[i + 1] > 235 && a[i + 2] > 235) a[i + 3] = 0; g.putImageData(d, 0, 0); } catch (e) { ps.multiply = true; /* file:// pages may block pixel reads: fall back to multiply blending, which hides the white */ }
@@ -15708,7 +15707,7 @@ const Sprites = {
     const sup = f && f.def && f.def.superForm && !f.dark && !f.darkForm && ((SPRITE_OWN_GOLD.has(r.name) && !(r.name === 'superForm' && fi < 8)) || (tint && tint.gold)); // Super Sonic (and Super Sonic 2) always keep their own colours, whatever palette Sonic wears (his transformation row is still plain Sonic until it turns white, frame 9)
     const sx = fi * s.fw, sy = r.row * s.fh, img = sup ? s.img : this.imgOf(s, f), dr = s.cfg.drop && s.cfg.drop[r.name], dy = (dr && dr[fi]) || 0; // drop: { victory: { 7: 2 } } = draw that frame lower by that many sheet pixels
     if (!tint && !er) { ctx.drawImage(img, sx, sy, s.fw, s.fh, -s.feet[0], -s.feet[1] + dy, s.fw, s.fh); return; }
-    if (!this.scratch || this.scratch.width !== s.fw || this.scratch.height !== s.fh) this.scratch = mkCanvas(s.fw, s.fh, true);
+    if (!this.scratch || this.scratch.width !== s.fw || this.scratch.height !== s.fh) this.scratch = mkCanvas(s.fw, s.fh);
     const g = this.scratch.getContext('2d');
     g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, s.fw, s.fh);
     g.drawImage(img, sx, sy, s.fw, s.fh, 0, 0, s.fw, s.fh);
@@ -15844,14 +15843,7 @@ const Sprites = {
 
 // ---- stages.js ----
 // ===================== STAGES: procedural parallax backdrops =====================
-// live = repainted all the time. Anything else is painted once and kept, so (on a computer) it's an off-screen canvas in ordinary memory.
-// When the computer's graphics reset, the browser blanks every ordinary canvas, and the kept ones never came back (the green void: no
-// fighters, no stage, no portraits). It leaves off-screen ones alone
-const KEEP_CV = (() => { try { return !IOS_LITE && typeof OffscreenCanvas !== 'undefined' && !!new OffscreenCanvas(2, 2).getContext('2d', { willReadFrequently: true }); } catch (e) { return false; } })();
-function mkCanvas(w, h, live) {
-  if (KEEP_CV && !live) { const k = new OffscreenCanvas(Math.max(0, Math.floor(w) || 0), Math.max(0, Math.floor(h) || 0)); k.getContext('2d', { willReadFrequently: true }); return k; }
-  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
-}
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 // a layer canvas whose bottom sits on the horizon; p = parallax factor
 function drawLayer(ctx, L, cam, t) {
   // far layers are blitted unscaled at whole-pixel positions (much cheaper); nearer layers follow the zoom
@@ -16682,7 +16674,7 @@ const HudSide = {
 };
 // ---- Android speed mode: the HUD's bars / timer / meters and the touch buttons, kept on layers (see ANDROID SPEED MODE) ----
 const PerfLayer = {
-  mk(o, ctx) { const c = ctx.canvas; if (!o.cv || o.cv.width !== c.width || o.cv.height !== c.height) { o.cv = mkCanvas(c.width, c.height, true); o.g = o.cv.getContext('2d'); o.g._layer = true; o.fresh = true; } return o.g; },
+  mk(o, ctx) { const c = ctx.canvas; if (!o.cv || o.cv.width !== c.width || o.cv.height !== c.height) { o.cv = mkCanvas(c.width, c.height); o.g = o.cv.getContext('2d'); o.g._layer = true; o.fresh = true; } return o.g; },
   // a band of the layer (game coordinates), wiped and ready to paint: returns its context, clipped to the band
   open(o, x0, y0, x1, y1) { const g = o.g, S = o.cv.width / W; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; const r = this.px(o, x0, y0, x1, y1); g.clearRect(r[0], r[1], r[2], r[3]); g.save(); g.beginPath(); g.rect(r[0], r[1], r[2], r[3]); g.clip(); g.setTransform(S, 0, 0, S, 0, 0); return g; },
   close(o) { o.g.restore(); },
@@ -17112,7 +17104,7 @@ const HUD = {
       V3.drawHero(ctx, aid, 0, bh * 1.55, 620, bh * 2.5, aid === 'supersonic2' ? '#2adfff' : sup ? '#ffd23f' : (ecol(f) || f.def.color), false, 1, 0, 0, aid === 'darksonic' || aid === 'supershadow' ? 0 : c.level === 5 && f.def.id === 'shadow' ? s5SuperPal() : Palettes.of(f)); // (CHAOS SUPERNOVA: his gold Super Shadow art)
       if (fl < 14) { ctx.fillStyle = `rgba(255,255,255,${1 - fl / 14})`; ctx.fillRect(-W, -H, W * 2, H * 2); }
     } else if (fl < 14) {
-      const sz = 560; if (!this._bustCv) this._bustCv = mkCanvas(sz, sz, true);
+      const sz = 560; if (!this._bustCv) this._bustCv = mkCanvas(sz, sz);
       const g = this._bustCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, sz, sz);
       Portraits.drawBust(g, f.def, sz / 2, sz / 2, bs, 'shout', null, sup ? 1 : 0);
       g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(255,255,255,${1 - fl / 14})`; g.fillRect(0, 0, sz, sz);
@@ -21802,12 +21794,8 @@ class NetSession {
 const NET_VERSION = 'sca-online-1'; // the online protocol
 // both players need the very same game: a fingerprint of this page's own code goes in the hello (any change to the game changes it)
 const NET_SCRIPT = document.currentScript; let NET_BUILD = null;
-// The 16 Dec 2026 fix (stored pictures surviving a graphics reset) only changed drawing, so it keeps the fingerprint of the build before it and
-// the two can still play each other. ANY CHANGE TO THE FIGHTING must take this line out (set it to null), or matches will drift apart
-const NET_SAME_AS = 'sca-online-1:1jykzm2:26500934';
 function netBuild() {
   if (NET_BUILD) return NET_BUILD;
-  if (NET_SAME_AS) return (NET_BUILD = NET_SAME_AS);
   const s = (NET_SCRIPT && NET_SCRIPT.textContent) || ''; let h = 0x811c9dc5 | 0;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (NET_BUILD = NET_VERSION + ':' + (h >>> 0).toString(36) + ':' + s.length);
